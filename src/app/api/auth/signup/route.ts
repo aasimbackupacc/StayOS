@@ -1,0 +1,160 @@
+import { NextResponse } from "next/server";
+import bcrypt from "bcryptjs";
+import { z } from "zod";
+import { prisma } from "@/lib/prisma";
+import { getPlanById, normalizeHotelCount } from "@/lib/plans";
+import { slugify } from "@/lib/utils";
+
+const signupSchema = z.object({
+  planId: z.enum(["starter", "growth", "enterprise"], {
+    message: "Please select a pricing plan before creating an account.",
+  }),
+  hotelCount: z.coerce
+    .number()
+    .int()
+    .min(1, "Enter at least 1 hotel")
+    .max(500, "Maximum 500 hotels per online checkout")
+    .default(1),
+  name: z.string().min(2, "Full name is required"),
+  email: z.string().email("Valid email is required"),
+  password: z.string().min(6, "Password must be at least 6 characters"),
+  organizationName: z.string().min(2, "Organization / Hotel Group name is required"),
+  phone: z.string().optional(),
+  firstHotelName: z.string().optional(),
+  firstHotelCity: z.string().optional(),
+  firstHotelState: z.string().optional(),
+});
+
+export async function POST(req: Request) {
+  try {
+    const body = await req.json();
+    const parsed = signupSchema.safeParse(body);
+
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message || "Invalid input" },
+        { status: 400 }
+      );
+    }
+
+    const plan = getPlanById(parsed.data.planId);
+    if (!plan) {
+      return NextResponse.json(
+        { error: "A valid plan selection is required to create an account." },
+        { status: 400 }
+      );
+    }
+    const hotelCount = normalizeHotelCount(parsed.data.hotelCount);
+
+    const email = parsed.data.email.toLowerCase().trim();
+    const existing = await prisma.user.findUnique({ where: { email } });
+    if (existing) {
+      return NextResponse.json(
+        { error: "An account with this email already exists" },
+        { status: 409 }
+      );
+    }
+
+    const passwordHash = await bcrypt.hash(parsed.data.password, 12);
+    const baseSlug = slugify(parsed.data.organizationName) || "hotel-group";
+    const uniqueSlug = `${baseSlug}-${Math.random().toString(36).slice(2, 6)}`;
+
+    const result = await prisma.$transaction(async (tx) => {
+      const org = await tx.organization.create({
+        data: {
+          name: parsed.data.organizationName.trim(),
+          slug: uniqueSlug,
+          billingEmail: email,
+          phone: parsed.data.phone?.trim() || null,
+          planType: plan.planType,
+          planCode: plan.id,
+          billingCycle: plan.billingCycle,
+          maxHotels: hotelCount,
+          maxLogins: hotelCount,
+          subscriptionStatus: "PAST_DUE",
+        },
+      });
+
+      const user = await tx.user.create({
+        data: {
+          name: parsed.data.name.trim(),
+          email,
+          passwordHash,
+          phone: parsed.data.phone?.trim() || null,
+        },
+      });
+
+      await tx.organizationMember.create({
+        data: {
+          organizationId: org.id,
+          userId: user.id,
+          role: "ORG_ADMIN",
+          hotelId: null,
+        },
+      });
+
+      if (parsed.data.firstHotelName?.trim()) {
+        const hotel = await tx.hotel.create({
+          data: {
+            organizationId: org.id,
+            name: parsed.data.firstHotelName.trim(),
+            code: "HTL-01",
+            city: parsed.data.firstHotelCity?.trim() || "Bengaluru",
+            state: parsed.data.firstHotelState?.trim() || "Karnataka",
+            gstRate: 12.0,
+          },
+        });
+
+        await tx.room.createMany({
+          data: [
+            {
+              hotelId: hotel.id,
+              roomNumber: "101",
+              floor: "1",
+              roomType: "STANDARD",
+              basePrice: 2200,
+              maxOccupancy: 2,
+              status: "AVAILABLE",
+            },
+            {
+              hotelId: hotel.id,
+              roomNumber: "102",
+              floor: "1",
+              roomType: "STANDARD",
+              basePrice: 2200,
+              maxOccupancy: 2,
+              status: "AVAILABLE",
+            },
+            {
+              hotelId: hotel.id,
+              roomNumber: "201",
+              floor: "2",
+              roomType: "DELUXE",
+              basePrice: 3400,
+              maxOccupancy: 3,
+              status: "AVAILABLE",
+            },
+            {
+              hotelId: hotel.id,
+              roomNumber: "301",
+              floor: "3",
+              roomType: "SUITE",
+              basePrice: 5500,
+              maxOccupancy: 4,
+              status: "AVAILABLE",
+            },
+          ],
+        });
+      }
+
+      return { orgId: org.id, userId: user.id };
+    });
+
+    return NextResponse.json({ ok: true, ...result }, { status: 201 });
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Signup failed" },
+      { status: 500 }
+    );
+  }
+}

@@ -1,0 +1,310 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum PlanType {
+  TRIAL
+  PER_LOGIN
+  ENTERPRISE
+}
+
+enum BillingCycle {
+  MONTHLY
+  ANNUAL
+}
+
+enum SubscriptionStatus {
+  TRIAL
+  ACTIVE
+  PAST_DUE
+  CANCELLED
+}
+
+enum MemberRole {
+  ORG_ADMIN
+  HOTEL_MANAGER
+  FRONT_DESK
+}
+
+enum RoomType {
+  STANDARD
+  DELUXE
+  SUITE
+  EXECUTIVE
+}
+
+enum RoomStatus {
+  AVAILABLE
+  OCCUPIED
+  CLEANING
+  MAINTENANCE
+}
+
+enum IdProofType {
+  AADHAAR
+  PASSPORT
+  DRIVING_LICENSE
+  VOTER_ID
+}
+
+enum BookingType {
+  WALK_IN
+  ADVANCE
+}
+
+enum BookingStatus {
+  PENDING_ASSIGNMENT
+  RESERVED
+  CHECKED_IN
+  CHECKED_OUT
+  CANCELLED
+  NO_SHOW
+}
+
+enum ChargeCategory {
+  FOOD
+  LAUNDRY
+  EXTRA_BED
+  LATE_CHECKOUT
+  OTHER
+}
+
+enum PaymentMode {
+  CASH
+  UPI
+  CARD
+  CORPORATE
+  RAZORPAY
+}
+
+enum RazorpayTxStatus {
+  CREATED
+  CAPTURED
+  FAILED
+}
+
+model Organization {
+  id                     String             @id @default(cuid())
+  name                   String
+  slug                   String             @unique
+  gstin                  String?
+  billingEmail           String
+  phone                  String?
+  planType               PlanType           @default(TRIAL)
+  planCode               String?
+  billingCycle           BillingCycle       @default(MONTHLY)
+  maxHotels              Int                @default(1)
+  maxLogins              Int                @default(1)
+  subscriptionStatus     SubscriptionStatus @default(TRIAL)
+  razorpayCustomerId     String?
+  razorpaySubscriptionId String?
+  currentPeriodEnd       DateTime?
+  createdAt              DateTime           @default(now())
+  updatedAt              DateTime           @updatedAt
+
+  members             OrganizationMember[]
+  hotels              Hotel[]
+  guests              Guest[]
+  bookings            Booking[]
+  invoices            Invoice[]
+  paymentTransactions PaymentTransaction[]
+}
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  phone        String?
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  memberships     OrganizationMember[]
+  createdBookings Booking[]            @relation("BookingCreatedBy")
+}
+
+model OrganizationMember {
+  id             String     @id @default(cuid())
+  organizationId String
+  userId         String
+  role           MemberRole @default(FRONT_DESK)
+  hotelId        String?
+  createdAt      DateTime   @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  hotel        Hotel?       @relation(fields: [hotelId], references: [id], onDelete: SetNull)
+
+  @@unique([organizationId, userId])
+  @@index([organizationId])
+  @@index([userId])
+}
+
+model Hotel {
+  id             String   @id @default(cuid())
+  organizationId String
+  name           String
+  code           String
+  city           String
+  state          String
+  address        String?
+  phone          String?
+  gstin          String?
+  gstRate        Decimal  @default(12.0) @db.Decimal(5, 2)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  members      OrganizationMember[]
+  rooms        Room[]
+  bookings     Booking[]
+  invoices     Invoice[]
+
+  @@unique([organizationId, code])
+  @@index([organizationId])
+}
+
+model Room {
+  id           String     @id @default(cuid())
+  hotelId      String
+  roomNumber   String
+  floor        String     @default("1")
+  roomType     RoomType   @default(STANDARD)
+  basePrice    Decimal    @db.Decimal(10, 2)
+  maxOccupancy Int        @default(2)
+  status       RoomStatus @default(AVAILABLE)
+  amenities    String[]   @default([])
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  hotel    Hotel     @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  bookings Booking[]
+
+  @@unique([hotelId, roomNumber])
+  @@index([hotelId, status])
+}
+
+model Guest {
+  id              String       @id @default(cuid())
+  organizationId  String
+  fullName        String
+  phone           String
+  email           String?
+  nationality     String       @default("Indian")
+  idProofType     IdProofType?
+  idProofNumber   String?
+  idProofFileName  String?
+  idProofDataUrl   String?
+  signatureDataUrl String?
+  address          String?
+  companyName     String?
+  gstin           String?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  bookings     Booking[]
+
+  @@index([organizationId, phone])
+}
+
+model Booking {
+  id               String        @id @default(cuid())
+  bookingCode      String        @unique
+  organizationId   String
+  hotelId          String
+  roomId           String?
+  guestId          String
+  createdById      String?
+  bookingType      BookingType   @default(WALK_IN)
+  leadSource       String        @default("Walk-in Direct")
+  status           BookingStatus @default(CHECKED_IN)
+  checkInExpected  DateTime
+  checkOutExpected DateTime
+  checkInTime      String        @default("13:30")
+  checkOutTime     String        @default("11:00")
+  checkedInAt      DateTime?
+  checkedOutAt     DateTime?
+  adults           Int           @default(1)
+  children         Int           @default(0)
+  vehicleNumber    String?
+  nightlyRate      Decimal       @default(0) @db.Decimal(10, 2)
+  advancePaid      Decimal       @default(0) @db.Decimal(10, 2)
+  notes            String?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  hotel        Hotel         @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  room         Room?         @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  guest        Guest         @relation(fields: [guestId], references: [id], onDelete: Restrict)
+  createdBy    User?         @relation("BookingCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  extraCharges ExtraCharge[]
+  invoice      Invoice?
+
+  @@index([organizationId, hotelId, status])
+  @@index([hotelId, checkInExpected, checkOutExpected])
+}
+
+model ExtraCharge {
+  id          String         @id @default(cuid())
+  bookingId   String
+  description String
+  category    ChargeCategory @default(OTHER)
+  amount      Decimal        @db.Decimal(10, 2)
+  createdAt   DateTime       @default(now())
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([bookingId])
+}
+
+model Invoice {
+  id             String      @id @default(cuid())
+  invoiceNumber  String      @unique
+  organizationId String
+  hotelId        String
+  bookingId      String      @unique
+  roomSubtotal   Decimal     @db.Decimal(10, 2)
+  extrasSubtotal Decimal     @db.Decimal(10, 2)
+  discount       Decimal     @default(0) @db.Decimal(10, 2)
+  taxableAmount  Decimal     @db.Decimal(10, 2)
+  cgstAmount     Decimal     @db.Decimal(10, 2)
+  sgstAmount     Decimal     @db.Decimal(10, 2)
+  totalAmount    Decimal     @db.Decimal(10, 2)
+  amountPaid     Decimal     @db.Decimal(10, 2)
+  paymentMode    PaymentMode @default(UPI)
+  issuedAt       DateTime    @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  hotel        Hotel        @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  booking      Booking      @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, hotelId, issuedAt])
+}
+
+model PaymentTransaction {
+  id                String           @id @default(cuid())
+  organizationId    String
+  razorpayOrderId   String           @unique
+  razorpayPaymentId String?
+  razorpaySignature String?
+  amount            Int
+  currency          String           @default("INR")
+  planCode          String?
+  quantity          Int              @default(1)
+  billingCycle      BillingCycle     @default(MONTHLY)
+  status            RazorpayTxStatus @default(CREATED)
+  createdAt         DateTime         @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+}
