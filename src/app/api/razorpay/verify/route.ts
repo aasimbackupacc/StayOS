@@ -6,8 +6,12 @@ import {
   requireOrgAdmin,
 } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { getPlanById } from "@/lib/plans";
-import { verifyRazorpayPaymentSignature } from "@/lib/razorpay";
+import { getPlanById, inferPlanFromOrderAmount } from "@/lib/plans";
+import {
+  getRazorpayClient,
+  verifyRazorpayPaymentSignature,
+} from "@/lib/razorpay";
+import { publishOrgEvent } from "@/lib/realtime";
 
 const verifySchema = z.object({
   razorpay_order_id: z.string().min(1),
@@ -54,13 +58,34 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Order not found" }, { status: 404 });
     }
 
-    const plan = getPlanById(tx.planCode);
+    let orderNotes: Record<string, string | number | null> = {};
+    try {
+      const order = await getRazorpayClient().orders.fetch(razorpay_order_id);
+      orderNotes = (order?.notes as Record<string, string | number | null>) || {};
+    } catch {
+      orderNotes = {};
+    }
+
+    const plan =
+      getPlanById(
+        typeof orderNotes.planId === "string" ? orderNotes.planId : null
+      ) ?? inferPlanFromOrderAmount(tx.amount, tx.quantity);
 
     if (tx.status === "CAPTURED") {
+      const org = await prisma.organization.findUnique({
+        where: { id: ctx.organizationId },
+        select: { maxHotels: true, maxLogins: true },
+      });
+      const isAddLogins = orderNotes.mode === "add_logins";
       return NextResponse.json({
         ok: true,
         alreadyProcessed: true,
-        planId: plan?.id ?? tx.planCode,
+        mode: isAddLogins ? "add_logins" : "replace",
+        addedLogins: isAddLogins ? Math.max(1, tx.quantity) : undefined,
+        planId: plan?.id ?? null,
+        planName: plan?.name ?? null,
+        maxHotels: org?.maxHotels,
+        maxLogins: org?.maxLogins,
       });
     }
 
@@ -69,8 +94,13 @@ export async function POST(req: Request) {
 
     // Every plan includes strictly 1 login per hotel purchased.
     const hotelQuota = Math.max(1, tx.quantity);
+    const isAddLogins = orderNotes.mode === "add_logins";
+    const couponTag =
+      typeof orderNotes.couponCode === "string" && orderNotes.couponCode
+        ? `:coupon:${orderNotes.couponCode}`
+        : "";
 
-    await prisma.$transaction([
+    const [, updatedOrg] = await prisma.$transaction([
       prisma.paymentTransaction.update({
         where: { id: tx.id },
         data: {
@@ -83,22 +113,29 @@ export async function POST(req: Request) {
         where: { id: ctx.organizationId },
         data: {
           planType: plan?.planType ?? "PER_LOGIN",
-          planCode: plan?.id ?? tx.planCode,
+          razorpaySubscriptionId:
+            !isAddLogins && plan ? `plan:${plan.id}${couponTag}` : undefined,
           billingCycle: plan?.billingCycle ?? tx.billingCycle,
-          maxLogins: hotelQuota,
-          maxHotels: hotelQuota,
+          maxLogins: isAddLogins ? { increment: hotelQuota } : hotelQuota,
+          maxHotels: isAddLogins ? { increment: hotelQuota } : hotelQuota,
           subscriptionStatus: "ACTIVE",
-          currentPeriodEnd: periodEnd,
+          currentPeriodEnd: isAddLogins ? undefined : periodEnd,
         },
+        select: { maxHotels: true, maxLogins: true, currentPeriodEnd: true },
       }),
     ]);
 
+    publishOrgEvent(ctx.organizationId, null, "team:updated");
+
     return NextResponse.json({
       ok: true,
-      planId: plan?.id ?? tx.planCode,
-      maxLogins: hotelQuota,
-      maxHotels: hotelQuota,
-      currentPeriodEnd: periodEnd,
+      mode: isAddLogins ? "add_logins" : "replace",
+      addedLogins: isAddLogins ? hotelQuota : undefined,
+      planId: plan?.id ?? null,
+      planName: plan?.name ?? null,
+      maxLogins: updatedOrg.maxLogins,
+      maxHotels: updatedOrg.maxHotels,
+      currentPeriodEnd: updatedOrg.currentPeriodEnd ?? periodEnd,
     });
   } catch (err) {
     const { status, error } = getErrorStatusAndMessage(

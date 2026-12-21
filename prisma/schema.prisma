@@ -92,6 +92,7 @@ model Organization {
   id                     String             @id @default(cuid())
   name                   String
   slug                   String             @unique
+  logoUrl                String?
   gstin                  String?
   billingEmail           String
   phone                  String?

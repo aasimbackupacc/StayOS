@@ -8,9 +8,12 @@ import {
 import { prisma } from "@/lib/prisma";
 import { calculateNights } from "@/lib/utils";
 import { publishOrgEvent } from "@/lib/realtime";
+import { recordCheckOutStaff } from "@/lib/booking-staff-audit";
+import { recordFrontDeskActivity } from "@/lib/activity-logs";
 
 const checkoutSchema = z.object({
   discount: z.number().min(0).default(0),
+  gstRate: z.number().min(0).max(100).optional(),
   paymentMode: z
     .enum(["CASH", "UPI", "CARD", "CORPORATE", "RAZORPAY"])
     .default("UPI"),
@@ -46,6 +49,8 @@ export async function POST(
         include: {
           hotel: true,
           extraCharges: true,
+          guest: { select: { fullName: true } },
+          room: { select: { roomNumber: true } },
         },
       });
 
@@ -66,7 +71,10 @@ export async function POST(
       const discount = Math.min(parsed.data.discount, roomSubtotal + extrasSubtotal);
       const taxableAmount = Math.max(0, roomSubtotal + extrasSubtotal - discount);
 
-      const gstRate = Number(booking.hotel.gstRate || 12);
+      const gstRate =
+        parsed.data.gstRate !== undefined
+          ? parsed.data.gstRate
+          : Number(booking.hotel.gstRate ?? 12);
       const totalGst = Number(((taxableAmount * gstRate) / 100).toFixed(2));
       const cgstAmount = Number((totalGst / 2).toFixed(2));
       const sgstAmount = Number((totalGst - cgstAmount).toFixed(2));
@@ -111,7 +119,31 @@ export async function POST(
         });
       }
 
-      return { booking: updatedBooking, invoice, nights };
+      return {
+        booking: updatedBooking,
+        invoice,
+        nights,
+        gstRate,
+        guestName: booking.guest.fullName,
+        roomNumber: booking.room?.roomNumber ?? null,
+      };
+    });
+
+    await recordCheckOutStaff(result.booking.id, ctx.name);
+    await recordFrontDeskActivity({
+      organizationId: ctx.organizationId,
+      hotelId: result.invoice.hotelId,
+      bookingId: result.booking.id,
+      actionType: "CHECK_OUT",
+      actionLabel: "Guest Checked Out & Billed",
+      details: `${result.invoice.invoiceNumber} • ₹${Number(
+        result.invoice.totalAmount
+      ).toFixed(2)} (${result.invoice.paymentMode}, GST ${result.gstRate}%)`,
+      roomNumber: result.roomNumber,
+      guestName: result.guestName,
+      performedById: ctx.userId,
+      performedByName: ctx.name,
+      performedByRole: ctx.role,
     });
 
     publishOrgEvent(

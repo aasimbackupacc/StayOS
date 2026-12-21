@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getPlanById } from "@/lib/plans";
-import { verifyRazorpayWebhookSignature } from "@/lib/razorpay";
+import { getPlanById, inferPlanFromOrderAmount } from "@/lib/plans";
+import {
+  getRazorpayClient,
+  verifyRazorpayWebhookSignature,
+} from "@/lib/razorpay";
 
 export async function POST(req: Request) {
   try {
@@ -25,10 +28,30 @@ export async function POST(req: Request) {
       });
 
       if (tx && tx.status !== "CAPTURED") {
-        const plan = getPlanById(tx.planCode);
+        let orderNotes: Record<string, string | number | null> = {};
+        try {
+          const order = await getRazorpayClient().orders.fetch(
+            paymentEntity.order_id
+          );
+          orderNotes =
+            (order?.notes as Record<string, string | number | null>) || {};
+        } catch {
+          orderNotes = {};
+        }
+
+        const plan =
+          getPlanById(
+            typeof orderNotes.planId === "string" ? orderNotes.planId : null
+          ) ?? inferPlanFromOrderAmount(tx.amount, tx.quantity);
+
         const periodEnd = new Date();
         periodEnd.setDate(periodEnd.getDate() + (plan?.durationDays ?? 365));
         const hotelQuota = Math.max(1, tx.quantity);
+        const isAddLogins = orderNotes.mode === "add_logins";
+        const couponTag =
+          typeof orderNotes.couponCode === "string" && orderNotes.couponCode
+            ? `:coupon:${orderNotes.couponCode}`
+            : "";
 
         await prisma.$transaction([
           prisma.paymentTransaction.update({
@@ -42,12 +65,15 @@ export async function POST(req: Request) {
             where: { id: tx.organizationId },
             data: {
               planType: plan?.planType ?? "PER_LOGIN",
-              planCode: plan?.id ?? tx.planCode,
+              razorpaySubscriptionId:
+                !isAddLogins && plan
+                  ? `plan:${plan.id}${couponTag}`
+                  : undefined,
               billingCycle: plan?.billingCycle ?? tx.billingCycle,
-              maxLogins: hotelQuota,
-              maxHotels: hotelQuota,
+              maxLogins: isAddLogins ? { increment: hotelQuota } : hotelQuota,
+              maxHotels: isAddLogins ? { increment: hotelQuota } : hotelQuota,
               subscriptionStatus: "ACTIVE",
-              currentPeriodEnd: periodEnd,
+              currentPeriodEnd: isAddLogins ? undefined : periodEnd,
             },
           }),
         ]);

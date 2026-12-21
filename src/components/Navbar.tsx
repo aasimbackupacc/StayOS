@@ -48,9 +48,11 @@ export function Navbar() {
           {session?.user ? (
             <Link
               href={
-                session.user.role === "ORG_ADMIN"
-                  ? "/dashboard/reports"
-                  : "/dashboard"
+                session.user.isSuperAdmin
+                  ? "/superadmin"
+                  : session.user.role === "ORG_ADMIN"
+                    ? "/dashboard/reports"
+                    : "/dashboard"
               }
               className="inline-flex items-center gap-2 rounded-lg bg-[#121312] px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-[#2a2c2a]"
             >
@@ -121,9 +123,11 @@ export function Navbar() {
             {session?.user ? (
               <Link
                 href={
-                  session.user.role === "ORG_ADMIN"
-                    ? "/dashboard/reports"
-                    : "/dashboard"
+                  session.user.isSuperAdmin
+                    ? "/superadmin"
+                    : session.user.role === "ORG_ADMIN"
+                      ? "/dashboard/reports"
+                      : "/dashboard"
                 }
                 className="rounded-lg bg-[#121312] px-4 py-2.5 text-center font-semibold text-white hover:bg-[#2a2c2a]"
               >

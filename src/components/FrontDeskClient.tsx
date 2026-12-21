@@ -30,6 +30,7 @@ import {
   formatINR,
 } from "@/lib/utils";
 import { useRealtimeSync } from "@/lib/use-realtime-sync";
+import { CustomSelect } from "@/components/CustomSelect";
 
 type ExtraChargeItem = {
   id: string;
@@ -162,12 +163,13 @@ export function FrontDeskClient({
   });
   const [checkoutForm, setCheckoutForm] = useState({
     discount: 0,
+    gstRate: "12",
     paymentMode: "UPI" as "UPI" | "CASH" | "CARD" | "CORPORATE" | "RAZORPAY",
   });
   const [shiftingRoom, setShiftingRoom] = useState<RoomItem | null>(null);
   const [shiftForm, setShiftForm] = useState({
-    targetRoomId: "",
-    nightlyRate: 0,
+    targetRoomNumber: "",
+    nightlyRate: "",
   });
 
   const paramTab = searchParams.get("tab");
@@ -231,7 +233,11 @@ export function FrontDeskClient({
       roomSubtotal + extrasSubtotal
     );
     const taxable = Math.max(0, roomSubtotal + extrasSubtotal - discount);
-    const gst = Number(((taxable * hotel.gstRate) / 100).toFixed(2));
+    const effectiveGstRate = Math.min(
+      100,
+      Math.max(0, Number(checkoutForm.gstRate) || 0)
+    );
+    const gst = Number(((taxable * effectiveGstRate) / 100).toFixed(2));
     const total = Number((taxable + gst).toFixed(2));
     const balanceDue = Math.max(0, total - b.advancePaid);
     return {
@@ -239,11 +245,12 @@ export function FrontDeskClient({
       roomSubtotal,
       extrasSubtotal,
       discount,
+      effectiveGstRate,
       gst,
       total,
       balanceDue,
     };
-  }, [activeStayRoom, checkoutForm.discount, hotel]);
+  }, [activeStayRoom, checkoutForm.discount, checkoutForm.gstRate, hotel]);
 
   if (unassignedNotice) {
     return (
@@ -270,7 +277,7 @@ export function FrontDeskClient({
         </h2>
         <p className="mt-1 text-sm text-[#5a5f58]">
           {isAdmin
-            ? "Add your first hotel property and rooms in Hotels & Rooms to start managing check-ins."
+            ? "Add your first hotel property in Hotels to start managing check-ins."
             : "Your assigned property is not available yet. Contact your Organization Admin."}
         </p>
         {isAdmin && (
@@ -278,7 +285,7 @@ export function FrontDeskClient({
             href="/dashboard/hotels"
             className="mt-5 inline-flex items-center gap-2 rounded-xl bg-[#7c9a4d] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#648237]"
           >
-            Go to Hotels &amp; Rooms
+            Go to Hotels
           </Link>
         )}
       </div>
@@ -318,6 +325,7 @@ export function FrontDeskClient({
     setEditingChargeId(null);
     setCheckoutForm({
       discount: 0,
+      gstRate: String(hotel?.gstRate ?? 12),
       paymentMode: "UPI",
     });
     setActiveStayRoom(room);
@@ -470,19 +478,27 @@ export function FrontDeskClient({
 
   function openShiftRoom(room: RoomItem) {
     if (!room.activeBooking) return;
-    const defaultTarget = availableRooms[0];
     setError(null);
     setActiveStayRoom(null);
     setShiftForm({
-      targetRoomId: defaultTarget?.id || "",
-      nightlyRate: room.activeBooking.nightlyRate,
+      targetRoomNumber: "",
+      nightlyRate: String(room.activeBooking.nightlyRate),
     });
     setShiftingRoom(room);
   }
 
   async function submitShiftRoom(e: React.FormEvent) {
     e.preventDefault();
-    if (!shiftingRoom?.activeBooking || !shiftForm.targetRoomId) return;
+    const cleanRoomNumber = shiftForm.targetRoomNumber.trim();
+    const rate = Number(shiftForm.nightlyRate);
+    if (!shiftingRoom?.activeBooking || !cleanRoomNumber) {
+      setError("Please enter the new room number.");
+      return;
+    }
+    if (!Number.isFinite(rate) || rate <= 0) {
+      setError("Please enter a valid nightly tariff greater than ₹0.");
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -492,8 +508,8 @@ export function FrontDeskClient({
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            targetRoomId: shiftForm.targetRoomId,
-            nightlyRate: Number(shiftForm.nightlyRate),
+            targetRoomNumber: cleanRoomNumber,
+            nightlyRate: rate,
           }),
         }
       );
@@ -522,6 +538,10 @@ export function FrontDeskClient({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             discount: Number(checkoutForm.discount) || 0,
+            gstRate: Math.min(
+              100,
+              Math.max(0, Number(checkoutForm.gstRate) || 0)
+            ),
             paymentMode: checkoutForm.paymentMode,
             markRoomAvailable: true,
           }),
@@ -598,35 +618,28 @@ export function FrontDeskClient({
           </span>
 
           {isAdmin ? (
-            <div className="flex items-center gap-2">
-              <Building2 className="h-4 w-4 text-stone-500" />
-              <select
-                value={hotel.id}
-                onChange={(e) => {
-                  setSelectedHotelId(e.target.value);
-                  setActiveStayRoom(null);
-                  setInvoiceReceipt(null);
-                  setBillingSearch("");
-                  setStatusFilter("ALL");
-                  setError(null);
-                }}
-                aria-label="Switch property desk"
-                className="rounded-xl border border-stone-300 bg-white px-3.5 py-2 text-sm font-semibold text-[#121312] shadow-xs outline-none focus:border-[#7c9a4d]"
-              >
-                {hotels.map((h) => (
-                  <option key={h.id} value={h.id}>
-                    {h.name} ({h.code}) — {h.city}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <CustomSelect
+              value={hotel.id}
+              onChange={(nextId) => {
+                setSelectedHotelId(nextId);
+                setActiveStayRoom(null);
+                setInvoiceReceipt(null);
+                setBillingSearch("");
+                setStatusFilter("ALL");
+                setError(null);
+              }}
+              icon={<Building2 className="h-3.5 w-3.5 text-[#648237]" />}
+              size="md"
+              className="min-w-[190px]"
+              ariaLabel="Switch property desk"
+              options={hotels.map((h) => ({ value: h.id, label: h.name }))}
+            />
           ) : (
             <div className="inline-flex items-center gap-2 rounded-xl border border-stone-200 bg-white px-3.5 py-2 text-xs font-semibold text-stone-800 shadow-xs">
               <Building2 className="h-4 w-4 text-[#648237]" />
               <span>
-                {hotel.name}{" "}
-                <span className="font-mono text-stone-500">({hotel.code})</span>{" "}
-                • {hotel.city}
+                {hotel.name}
+                {hotel.city !== "-" ? ` • ${hotel.city}` : ""}
               </span>
             </div>
           )}
@@ -643,43 +656,43 @@ export function FrontDeskClient({
       </div>
 
       {/* KPI Strip */}
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-        <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
+        <div className="rounded-2xl border border-stone-200 bg-white p-3.5 shadow-xs sm:p-4">
           <p className="text-xs font-medium text-stone-500">Available Rooms</p>
-          <p className="mt-1 text-2xl font-bold text-[#648237]">
+          <p className="mt-1 text-xl font-bold text-[#648237] sm:text-2xl">
             {availableCount}
           </p>
         </div>
-        <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs">
+        <div className="rounded-2xl border border-stone-200 bg-white p-3.5 shadow-xs sm:p-4">
           <p className="text-xs font-medium text-stone-500">
             Active Check-Ins
           </p>
-          <p className="mt-1 text-2xl font-bold text-[#648237]">
+          <p className="mt-1 text-xl font-bold text-[#648237] sm:text-2xl">
             {occupiedCount}
           </p>
         </div>
-        <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs">
+        <div className="rounded-2xl border border-stone-200 bg-white p-3.5 shadow-xs sm:p-4">
           <p className="text-xs font-medium text-stone-500">Housekeeping</p>
-          <p className="mt-1 text-2xl font-bold text-amber-600">
+          <p className="mt-1 text-xl font-bold text-amber-600 sm:text-2xl">
             {cleaningCount}
           </p>
         </div>
-        <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs">
-          <p className="text-xs font-medium text-stone-500">
+        <div className="rounded-2xl border border-stone-200 bg-white p-3.5 shadow-xs sm:p-4">
+          <p className="truncate text-xs font-medium text-stone-500">
             Billed ({hotel.invoices.length} Invoices)
           </p>
-          <p className="mt-1 font-mono text-2xl font-bold text-[#121312]">
+          <p className="mt-1 truncate font-mono text-lg font-bold text-[#121312] sm:text-2xl">
             {formatINR(totalBilledToday)}
           </p>
         </div>
       </div>
 
       {/* 3-Tab Front Desk Navigation */}
-      <div className="inline-flex flex-wrap rounded-xl border border-stone-200 bg-white p-1 shadow-xs">
+      <div className="flex w-full gap-1 overflow-x-auto rounded-xl border border-stone-200 bg-white p-1 shadow-xs sm:inline-flex sm:w-auto">
         <button
           type="button"
           onClick={() => setTab("board")}
-          className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold transition ${
+          className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-bold transition sm:px-4 ${
             activeTab === "board"
               ? "bg-[#121312] text-white"
               : "text-[#5a5f58] hover:text-[#121312]"
@@ -691,7 +704,7 @@ export function FrontDeskClient({
         <button
           type="button"
           onClick={() => setTab("checkouts")}
-          className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold transition ${
+          className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-bold transition sm:px-4 ${
             activeTab === "checkouts"
               ? "bg-[#121312] text-white"
               : "text-[#5a5f58] hover:text-[#121312]"
@@ -795,9 +808,43 @@ export function FrontDeskClient({
             </div>
 
             {filteredRooms.length === 0 ? (
-              <p className="py-8 text-center text-xs text-stone-500">
-                No rooms match the selected status filter.
-              </p>
+              hotel.rooms.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-stone-200 bg-[#fafaf8] px-4 py-8 text-center">
+                  <p className="text-xs font-semibold text-[#121312]">
+                    No rooms occupied or recorded yet in {hotel.name}
+                  </p>
+                  <p className="mt-1 text-xs text-[#5a5f58]">
+                    Rooms appear here automatically once Front Desk enters a
+                    room number &amp; tariff for a guest check-in.
+                  </p>
+                  <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                    <Link
+                      href={
+                        isAdmin
+                          ? `/dashboard/pending-checkins?hotelId=${hotel.id}`
+                          : "/dashboard/pending-checkins"
+                      }
+                      className="rounded-lg bg-[#7c9a4d] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#648237]"
+                    >
+                      Open Pending Check-Ins
+                    </Link>
+                    <Link
+                      href={
+                        isAdmin
+                          ? `/dashboard/checkin?hotelId=${hotel.id}`
+                          : "/dashboard/checkin"
+                      }
+                      className="rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#121312] hover:bg-stone-50"
+                    >
+                      New Check-In
+                    </Link>
+                  </div>
+                </div>
+              ) : (
+                <p className="py-8 text-center text-xs text-stone-500">
+                  No rooms match the selected status filter.
+                </p>
+              )
             ) : (
               <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
                 {filteredRooms.map((room) => {
@@ -1118,8 +1165,8 @@ export function FrontDeskClient({
 
       {/* Active Stay & Checkout Modal */}
       {activeStayRoom?.activeBooking && activePreview && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <div className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-4">
+          <div className="max-h-[92svh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-4 shadow-2xl sm:p-6">
             <div className="flex items-center justify-between border-b border-stone-200 pb-3">
               <div>
                 <h3 className="text-lg font-bold text-[#121312]">
@@ -1323,8 +1370,33 @@ export function FrontDeskClient({
                   className="w-24 rounded-lg border border-stone-300 px-2 py-1 text-right font-mono text-xs"
                 />
               </div>
-              <div className="flex justify-between text-[#5a5f58]">
-                <span>GST ({hotel.gstRate}% CGST+SGST)</span>
+              <div className="flex items-center justify-between gap-2 text-[#5a5f58]">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span>GST (%)</span>
+                  <div className="relative flex items-center">
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      step="0.1"
+                      value={checkoutForm.gstRate}
+                      onChange={(e) =>
+                        setCheckoutForm({
+                          ...checkoutForm,
+                          gstRate: e.target.value,
+                        })
+                      }
+                      aria-label="GST percentage"
+                      className="w-20 rounded-lg border border-stone-300 bg-white px-2 py-1 pr-6 text-right font-mono text-xs font-semibold text-[#121312] outline-none focus:border-[#648237]"
+                    />
+                    <span className="pointer-events-none absolute right-2 text-[11px] font-semibold text-stone-400">
+                      %
+                    </span>
+                  </div>
+                  <span className="text-[11px] text-stone-400">
+                    (CGST + SGST)
+                  </span>
+                </div>
                 <span className="font-mono font-semibold text-[#121312]">
                   {formatINR(activePreview.gst)}
                 </span>
@@ -1354,23 +1426,25 @@ export function FrontDeskClient({
                 <label className="text-xs font-semibold text-stone-700">
                   Payment Mode:
                 </label>
-                <select
+                <CustomSelect
                   value={checkoutForm.paymentMode}
-                  onChange={(e) =>
+                  onChange={(mode) =>
                     setCheckoutForm({
                       ...checkoutForm,
-                      paymentMode: e.target
-                        .value as typeof checkoutForm.paymentMode,
+                      paymentMode: mode as typeof checkoutForm.paymentMode,
                     })
                   }
-                  className="rounded-lg border border-stone-300 px-3 py-1.5 text-xs font-semibold"
-                >
-                  <option value="UPI">UPI</option>
-                  <option value="CASH">Cash</option>
-                  <option value="CARD">Card</option>
-                  <option value="CORPORATE">Corporate</option>
-                  <option value="RAZORPAY">Razorpay</option>
-                </select>
+                  size="sm"
+                  className="min-w-[120px]"
+                  ariaLabel="Payment Mode"
+                  options={[
+                    { value: "UPI", label: "UPI" },
+                    { value: "CASH", label: "Cash" },
+                    { value: "CARD", label: "Card" },
+                    { value: "CORPORATE", label: "Corporate" },
+                    { value: "RAZORPAY", label: "Razorpay" },
+                  ]}
+                />
               </div>
               <span className="text-[11px] text-stone-500">
                 Room #{activeStayRoom.roomNumber} becomes Available immediately
@@ -1397,19 +1471,20 @@ export function FrontDeskClient({
       {/* Shift Room Modal */}
       {shiftingRoom?.activeBooking && (() => {
         const selectedTarget = availableRooms.find(
-          (r) => r.id === shiftForm.targetRoomId
+          (r) =>
+            r.roomNumber.toLowerCase() ===
+            shiftForm.targetRoomNumber.trim().toLowerCase()
         );
         return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-            <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-4">
+            <div className="max-h-[92svh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-4 shadow-2xl sm:p-6">
               <div className="flex items-center justify-between border-b border-stone-200 pb-3">
                 <div>
                   <h3 className="text-lg font-bold text-[#121312]">
                     Shift Room — {shiftingRoom.activeBooking.guest.fullName}
                   </h3>
                   <p className="text-xs text-stone-500">
-                    Current: Room #{shiftingRoom.roomNumber} (
-                    {shiftingRoom.roomType}) •{" "}
+                    Current: Room #{shiftingRoom.roomNumber} •{" "}
                     {shiftingRoom.activeBooking.bookingCode}
                   </p>
                 </div>
@@ -1428,90 +1503,115 @@ export function FrontDeskClient({
                 </div>
               )}
 
-              {availableRooms.length === 0 ? (
-                <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-800">
-                  No other rooms are currently available in {hotel.name}.
-                </div>
-              ) : (
-                <form onSubmit={submitShiftRoom} className="mt-4 space-y-4">
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-stone-700">
-                      New Available Room *
-                    </label>
-                    <select
-                      required
-                      value={shiftForm.targetRoomId}
-                      onChange={(e) => {
-                        setShiftForm({
-                          ...shiftForm,
-                          targetRoomId: e.target.value,
-                        });
-                      }}
-                      className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm font-semibold outline-none focus:border-[#7c9a4d]"
-                    >
-                      {availableRooms.map((r) => (
-                        <option key={r.id} value={r.id}>
-                          Room #{r.roomNumber} ({r.roomType} • Fl {r.floor}) —{" "}
-                          {formatINR(r.basePrice)}/night
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+              <form onSubmit={submitShiftRoom} className="mt-4 space-y-4">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-stone-700">
+                    New Room Number *
+                  </label>
+                  <input
+                    required
+                    value={shiftForm.targetRoomNumber}
+                    onChange={(e) =>
+                      setShiftForm({
+                        ...shiftForm,
+                        targetRoomNumber: e.target.value,
+                      })
+                    }
+                    placeholder="Enter new room # (e.g., 202)"
+                    className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 font-mono text-sm font-bold text-[#121312] outline-none focus:border-[#7c9a4d]"
+                  />
 
-                  <div>
-                    <div className="mb-1 flex items-center justify-between">
-                      <label className="text-xs font-semibold text-stone-700">
-                        Nightly Tariff (₹) *
-                      </label>
-                      {selectedTarget &&
-                        selectedTarget.basePrice !== shiftForm.nightlyRate && (
+                  {availableRooms.length > 0 && (
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] font-medium text-[#5a5f58]">
+                        Available:
+                      </span>
+                      {availableRooms.map((r) => {
+                        const selected =
+                          shiftForm.targetRoomNumber.trim().toLowerCase() ===
+                          r.roomNumber.toLowerCase();
+                        return (
                           <button
+                            key={r.id}
                             type="button"
                             onClick={() =>
                               setShiftForm((f) => ({
                                 ...f,
-                                nightlyRate: selectedTarget.basePrice,
+                                targetRoomNumber: r.roomNumber,
                               }))
                             }
-                            className="text-[11px] font-semibold text-[#648237] hover:underline"
+                            className={`rounded-lg border px-2 py-0.5 font-mono text-[11px] font-semibold transition ${
+                              selected
+                                ? "border-[#7c9a4d] bg-[#f2f6ea] text-[#536c2c]"
+                                : "border-stone-200 bg-[#fafaf8] text-stone-700 hover:border-stone-300"
+                            }`}
                           >
-                            Use new room rate (
-                            {formatINR(selectedTarget.basePrice)})
+                            #{r.roomNumber} ({formatINR(r.basePrice)})
                           </button>
-                        )}
+                        );
+                      })}
                     </div>
-                    <input
-                      type="number"
-                      required
-                      min={1}
-                      value={shiftForm.nightlyRate}
-                      onChange={(e) =>
-                        setShiftForm({
-                          ...shiftForm,
-                          nightlyRate: Number(e.target.value),
-                        })
-                      }
-                      className="w-full rounded-xl border border-stone-300 px-3 py-2 font-mono text-sm outline-none focus:border-[#7c9a4d]"
-                    />
+                  )}
+                </div>
+
+                <div>
+                  <div className="mb-1 flex items-center justify-between">
+                    <label className="text-xs font-semibold text-stone-700">
+                      Nightly Tariff (₹) *
+                    </label>
+                    {selectedTarget &&
+                      selectedTarget.basePrice !==
+                        Number(shiftForm.nightlyRate) && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setShiftForm((f) => ({
+                              ...f,
+                              nightlyRate: String(selectedTarget.basePrice),
+                            }))
+                          }
+                          className="text-[11px] font-semibold text-[#648237] hover:underline"
+                        >
+                          Use room rate ({formatINR(selectedTarget.basePrice)})
+                        </button>
+                      )}
                   </div>
+                  <input
+                    type="number"
+                    required
+                    min={1}
+                    value={shiftForm.nightlyRate}
+                    onChange={(e) =>
+                      setShiftForm({
+                        ...shiftForm,
+                        nightlyRate: e.target.value,
+                      })
+                    }
+                    className="w-full rounded-xl border border-stone-300 px-3 py-2 font-mono text-sm font-semibold outline-none focus:border-[#7c9a4d]"
+                  />
+                </div>
 
-                  <p className="rounded-xl bg-[#fafaf8] px-3.5 py-2.5 text-xs text-[#5a5f58]">
-                    Room #{shiftingRoom.roomNumber} will be marked{" "}
-                    <strong className="text-[#536c2c]">Available</strong>{" "}
-                    immediately after shifting.
-                  </p>
+                <p className="rounded-xl bg-[#fafaf8] px-3.5 py-2.5 text-xs text-[#5a5f58]">
+                  Room #{shiftingRoom.roomNumber} will be marked{" "}
+                  <strong className="text-[#536c2c]">Available</strong>{" "}
+                  immediately after shifting.
+                </p>
 
-                  <div className="flex items-center justify-end gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => setShiftingRoom(null)}
-                      className="rounded-xl border border-stone-300 px-4 py-2 text-xs font-semibold text-stone-700 hover:bg-[#fafaf8]"
-                    >
-                      Cancel
+                <div className="flex items-center justify-end gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setShiftingRoom(null)}
+                    className="rounded-xl border border-stone-300 px-4 py-2 text-xs font-semibold text-stone-700 hover:bg-[#fafaf8]"
+                  >
+                    Cancel
                     </button>
                     <button
                       type="submit"
-                      disabled={busy}
+                      disabled={
+                        busy ||
+                        !shiftForm.targetRoomNumber.trim() ||
+                        !(Number(shiftForm.nightlyRate) > 0)
+                      }
                       className="inline-flex items-center gap-1.5 rounded-xl bg-[#7c9a4d] px-5 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#648237] disabled:opacity-50"
                     >
                       {busy ? (
@@ -1523,7 +1623,6 @@ export function FrontDeskClient({
                     </button>
                   </div>
                 </form>
-              )}
             </div>
           </div>
         );
@@ -1531,8 +1630,8 @@ export function FrontDeskClient({
 
       {/* Printable GST Invoice Confirmation Modal */}
       {invoiceReceipt && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-4">
+          <div className="max-h-[92svh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-4 shadow-2xl sm:p-6">
             <div className="text-center">
               <CheckCircle2 className="mx-auto h-10 w-10 text-[#648237]" />
               <h3 className="mt-2 text-lg font-bold text-[#121312]">

@@ -1,9 +1,19 @@
-import NextAuth, { type DefaultSession } from "next-auth";
+import NextAuth, { CredentialsSignin, type DefaultSession } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import {
+  clearFailedLogins,
+  isLoginRateLimited,
+  recordFailedLogin,
+} from "@/lib/login-rate-limit";
+import { isSuperAdminEmail } from "@/lib/superadmin";
 import type { MemberRole } from "@prisma/client";
+
+class RateLimitedError extends CredentialsSignin {
+  code = "RATE_LIMITED";
+}
 
 declare module "next-auth" {
   interface Session {
@@ -13,6 +23,7 @@ declare module "next-auth" {
       organizationName: string;
       role: MemberRole;
       hotelId: string | null;
+      isSuperAdmin: boolean;
     } & DefaultSession["user"];
   }
 
@@ -22,12 +33,13 @@ declare module "next-auth" {
     organizationName: string;
     role: MemberRole;
     hotelId: string | null;
+    isSuperAdmin: boolean;
   }
 }
 
 const loginSchema = z.object({
   email: z.string().email(),
-  password: z.string().min(6),
+  password: z.string().min(4),
 });
 
 export const { handlers, signIn, signOut, auth } = NextAuth({
@@ -50,6 +62,10 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         if (!parsed.success) return null;
 
         const email = parsed.data.email.toLowerCase().trim();
+        if (isLoginRateLimited(email)) {
+          throw new RateLimitedError();
+        }
+
         const user = await prisma.user.findUnique({
           where: { email },
           include: {
@@ -65,13 +81,21 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           },
         });
 
-        if (!user || !user.isActive) return null;
+        if (!user || !user.isActive) {
+          recordFailedLogin(email);
+          return null;
+        }
 
         const isValid = await bcrypt.compare(
           parsed.data.password,
           user.passwordHash
         );
-        if (!isValid) return null;
+        if (!isValid) {
+          recordFailedLogin(email);
+          return null;
+        }
+
+        clearFailedLogins(email);
 
         const primaryMembership = user.memberships[0];
         if (!primaryMembership) return null;
@@ -84,6 +108,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           organizationName: primaryMembership.organization.name,
           role: primaryMembership.role,
           hotelId: primaryMembership.hotelId,
+          isSuperAdmin: isSuperAdminEmail(user.email),
         };
       },
     }),
@@ -96,6 +121,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         token.organizationName = user.organizationName;
         token.role = user.role;
         token.hotelId = user.hotelId;
+        token.isSuperAdmin = user.isSuperAdmin;
       }
       return token;
     },
@@ -106,6 +132,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         session.user.organizationName = token.organizationName as string;
         session.user.role = token.role as MemberRole;
         session.user.hotelId = (token.hotelId as string | null) ?? null;
+        session.user.isSuperAdmin = Boolean(token.isSuperAdmin);
       }
       return session;
     },

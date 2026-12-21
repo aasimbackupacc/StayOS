@@ -7,11 +7,18 @@ import {
 } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { publishOrgEvent } from "@/lib/realtime";
+import { resolveOrCreateManualRoom } from "@/lib/room-resolver";
+import { recordFrontDeskActivity } from "@/lib/activity-logs";
 
-const shiftRoomSchema = z.object({
-  targetRoomId: z.string().min(1),
-  nightlyRate: z.number().positive().optional(),
-});
+const shiftRoomSchema = z
+  .object({
+    targetRoomId: z.string().min(1).optional(),
+    targetRoomNumber: z.string().trim().min(1).max(16).optional(),
+    nightlyRate: z.coerce.number().positive().optional(),
+  })
+  .refine((d) => Boolean(d.targetRoomId || d.targetRoomNumber), {
+    message: "Please enter a target room number",
+  });
 
 export async function POST(
   req: Request,
@@ -39,31 +46,32 @@ export async function POST(
           ...(hotelWhere.id ? { hotelId: hotelWhere.id } : {}),
           status: "CHECKED_IN",
         },
+        include: { room: true, guest: { select: { fullName: true } } },
       });
 
       if (!booking) {
         throw new Error("BOOKING_NOT_FOUND");
       }
 
-      if (booking.roomId === parsed.data.targetRoomId) {
+      if (
+        (parsed.data.targetRoomId &&
+          booking.roomId === parsed.data.targetRoomId) ||
+        (parsed.data.targetRoomNumber &&
+          booking.room?.roomNumber.toLowerCase() ===
+            parsed.data.targetRoomNumber.trim().toLowerCase())
+      ) {
         throw new Error("SAME_ROOM");
       }
 
-      const targetRoom = await tx.room.findFirst({
-        where: {
-          id: parsed.data.targetRoomId,
-          hotelId: booking.hotelId,
-          hotel: { organizationId: ctx.organizationId },
-        },
+      const targetRoom = await resolveOrCreateManualRoom(tx, {
+        hotelId: booking.hotelId,
+        organizationId: ctx.organizationId,
+        roomId: parsed.data.targetRoomId,
+        roomNumber: parsed.data.targetRoomNumber,
+        nightlyRate: parsed.data.nightlyRate ?? Number(booking.nightlyRate),
+        requireAvailable: true,
+        occupyImmediately: true,
       });
-
-      if (!targetRoom) {
-        throw new Error("ROOM_NOT_FOUND");
-      }
-
-      if (targetRoom.status !== "AVAILABLE") {
-        throw new Error("ROOM_NOT_AVAILABLE");
-      }
 
       if (booking.roomId) {
         await tx.room.update({
@@ -72,12 +80,7 @@ export async function POST(
         });
       }
 
-      await tx.room.update({
-        where: { id: targetRoom.id },
-        data: { status: "OCCUPIED" },
-      });
-
-      return tx.booking.update({
+      const updatedBooking = await tx.booking.update({
         where: { id: booking.id },
         data: {
           roomId: targetRoom.id,
@@ -85,11 +88,36 @@ export async function POST(
         },
         include: { room: true },
       });
+      return {
+        updatedBooking,
+        oldRoomNumber: booking.room?.roomNumber ?? "—",
+        guestName: booking.guest.fullName,
+      };
     });
 
-    publishOrgEvent(ctx.organizationId, updated.hotelId, "booking:updated");
+    await recordFrontDeskActivity({
+      organizationId: ctx.organizationId,
+      hotelId: updated.updatedBooking.hotelId,
+      bookingId: updated.updatedBooking.id,
+      actionType: "ROOM_SHIFT",
+      actionLabel: "Room Shifted",
+      details: `Shifted from #${updated.oldRoomNumber} → #${
+        updated.updatedBooking.room?.roomNumber ?? "—"
+      } (₹${Number(updated.updatedBooking.nightlyRate).toFixed(0)}/night)`,
+      roomNumber: updated.updatedBooking.room?.roomNumber ?? null,
+      guestName: updated.guestName,
+      performedById: ctx.userId,
+      performedByName: ctx.name,
+      performedByRole: ctx.role,
+    });
 
-    return NextResponse.json({ booking: updated });
+    publishOrgEvent(
+      ctx.organizationId,
+      updated.updatedBooking.hotelId,
+      "booking:updated"
+    );
+
+    return NextResponse.json({ booking: updated.updatedBooking });
   } catch (err) {
     if (err instanceof Error && err.message === "SAME_ROOM") {
       return NextResponse.json(

@@ -7,9 +7,17 @@
   --font-script: var(--font-script), "Brush Script MT", cursive;
 }
 
+html,
 body {
   background-color: #fafaf8;
   color: #121312;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button,
+a,
+[role="button"] {
+  touch-action: manipulation;
 }
 
 @keyframes fade-up {

@@ -13,17 +13,25 @@ export default async function ReportsPage() {
     redirect("/dashboard");
   }
 
-  const hotels = await prisma.hotel.findMany({
-    where: getScopedHotelFilter(ctx),
-    select: { id: true, name: true, code: true },
-    orderBy: { createdAt: "asc" },
-  });
+  const [hotels, org] = await Promise.all([
+    prisma.hotel.findMany({
+      where: getScopedHotelFilter(ctx),
+      select: { id: true, name: true, code: true },
+      orderBy: { createdAt: "asc" },
+    }),
+    prisma.organization.findUnique({
+      where: { id: ctx.organizationId },
+      select: { name: true, logoUrl: true },
+    }),
+  ]);
 
   return (
     <ReportsClient
       hotels={hotels}
       isAdmin={ctx.role === "ORG_ADMIN"}
       propertyName={ctx.assignedHotel?.name ?? hotels[0]?.name}
+      organizationName={org?.name ?? ctx.organizationName}
+      organizationLogo={org?.logoUrl ?? null}
     />
   );
 }

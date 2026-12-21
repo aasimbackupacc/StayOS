@@ -23,6 +23,7 @@ import {
   formatINR,
 } from "@/lib/utils";
 import { useRealtimeSync } from "@/lib/use-realtime-sync";
+import { CustomSelect } from "@/components/CustomSelect";
 
 type AvailableRoomItem = {
   id: string;
@@ -89,13 +90,13 @@ export function PendingCheckInsClient({
     dataUrl: string;
   } | null>(null);
   const [officeForm, setOfficeForm] = useState({
-    roomId: "",
+    roomNumber: "",
     bookingType: "WALK_IN" as "WALK_IN" | "ADVANCE",
     leadSource: "Walk-in Direct",
     checkInTime: "13:30",
     checkOutTime: "11:00",
-    nightlyRate: 0,
-    advancePaid: 0,
+    nightlyRate: "",
+    advancePaid: "",
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -149,7 +150,7 @@ export function PendingCheckInsClient({
         </h2>
         <p className="mt-1 text-sm text-[#5a5f58]">
           {isAdmin
-            ? "Add a hotel property and rooms first in Hotels & Rooms."
+            ? "Add a hotel property first in Hotels."
             : "Your assigned property is not available yet. Contact your Organization Admin."}
         </p>
       </div>
@@ -157,23 +158,31 @@ export function PendingCheckInsClient({
   }
 
   function openAssignModal(pending: PendingBookingItem) {
-    const defaultRoom = hotel.availableRooms[0];
     setError(null);
     setOfficeForm({
-      roomId: defaultRoom?.id || "",
+      roomNumber: "",
       bookingType: "WALK_IN",
       leadSource: "Walk-in Direct",
       checkInTime: "13:30",
       checkOutTime: "11:00",
-      nightlyRate: defaultRoom?.basePrice || 0,
-      advancePaid: 0,
+      nightlyRate: "",
+      advancePaid: "",
     });
     setAssigningBooking(pending);
   }
 
   async function submitOfficeAssignment(e: React.FormEvent) {
     e.preventDefault();
-    if (!assigningBooking || !officeForm.roomId) return;
+    const cleanRoomNumber = officeForm.roomNumber.trim();
+    const rate = Number(officeForm.nightlyRate);
+    if (!assigningBooking || !cleanRoomNumber) {
+      setError("Please enter a room number.");
+      return;
+    }
+    if (!Number.isFinite(rate) || rate <= 0) {
+      setError("Please enter a valid nightly tariff greater than ₹0.");
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -182,12 +191,12 @@ export function PendingCheckInsClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           bookingId: assigningBooking.id,
-          roomId: officeForm.roomId,
+          roomNumber: cleanRoomNumber,
           bookingType: officeForm.bookingType,
           leadSource: officeForm.leadSource,
           checkInTime: officeForm.checkInTime,
           checkOutTime: officeForm.checkOutTime,
-          nightlyRate: Number(officeForm.nightlyRate),
+          nightlyRate: rate,
           advancePaid: Number(officeForm.advancePaid) || 0,
         }),
       });
@@ -235,33 +244,26 @@ export function PendingCheckInsClient({
           </span>
 
           {isAdmin ? (
-            <div className="flex items-center gap-2">
-              <Building2 className="h-4 w-4 text-stone-500" />
-              <select
-                value={hotel.id}
-                onChange={(e) => {
-                  setSelectedHotelId(e.target.value);
-                  setAssigningBooking(null);
-                  setSearch("");
-                  setError(null);
-                }}
-                aria-label="Select hotel"
-                className="rounded-xl border border-stone-300 bg-white px-3.5 py-2 text-sm font-semibold text-[#121312] shadow-xs outline-none focus:border-[#7c9a4d]"
-              >
-                {hotels.map((h) => (
-                  <option key={h.id} value={h.id}>
-                    {h.name} ({h.code}) — {h.city}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <CustomSelect
+              value={hotel.id}
+              onChange={(nextId) => {
+                setSelectedHotelId(nextId);
+                setAssigningBooking(null);
+                setSearch("");
+                setError(null);
+              }}
+              icon={<Building2 className="h-3.5 w-3.5 text-[#648237]" />}
+              size="md"
+              className="min-w-[180px]"
+              ariaLabel="Select hotel"
+              options={hotels.map((h) => ({ value: h.id, label: h.name }))}
+            />
           ) : (
             <div className="inline-flex items-center gap-2 rounded-xl border border-stone-200 bg-white px-3.5 py-2 text-xs font-semibold text-stone-800 shadow-xs">
               <Building2 className="h-4 w-4 text-[#648237]" />
               <span>
-                {hotel.name}{" "}
-                <span className="font-mono text-stone-500">({hotel.code})</span>{" "}
-                • {hotel.city}
+                {hotel.name}
+                {hotel.city !== "-" ? ` • ${hotel.city}` : ""}
               </span>
             </div>
           )}
@@ -441,7 +443,7 @@ export function PendingCheckInsClient({
 
           return (
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-              <div className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
+              <div className="max-h-[92svh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-4 shadow-2xl sm:p-6">
                 <div className="flex items-center justify-between border-b border-stone-200 pb-3">
                   <div>
                     <h3 className="text-lg font-bold text-[#121312]">
@@ -521,61 +523,88 @@ export function PendingCheckInsClient({
                     <label className="mb-1 block text-xs font-semibold text-stone-700">
                       Lead Acquisition Source *
                     </label>
-                    <select
+                    <CustomSelect
                       value={officeForm.leadSource}
-                      onChange={(e) =>
+                      onChange={(src) =>
                         setOfficeForm({
                           ...officeForm,
-                          leadSource: e.target.value,
+                          leadSource: src,
                         })
                       }
-                      className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#7c9a4d]"
-                    >
-                      <option value="Walk-in Direct">
-                        Walk-in Direct (Front Desk)
-                      </option>
-                      <option value="MakeMyTrip">MakeMyTrip</option>
-                      <option value="Goibibo">Goibibo</option>
-                      <option value="Booking.com">Booking.com</option>
-                      <option value="Airbnb">Airbnb</option>
-                      <option value="Agoda">Agoda</option>
-                      <option value="Phone / Direct Call">
-                        Phone / Direct Call
-                      </option>
-                      <option value="Corporate">Corporate</option>
-                      <option value="Travel Agent">Travel Agent</option>
-                    </select>
+                      size="lg"
+                      className="w-full"
+                      ariaLabel="Lead Acquisition Source"
+                      options={[
+                        {
+                          value: "Walk-in Direct",
+                          label: "Walk-in Direct (Front Desk)",
+                        },
+                        { value: "MakeMyTrip", label: "MakeMyTrip" },
+                        { value: "Goibibo", label: "Goibibo" },
+                        { value: "Booking.com", label: "Booking.com" },
+                        { value: "Airbnb", label: "Airbnb" },
+                        { value: "Agoda", label: "Agoda" },
+                        {
+                          value: "Phone / Direct Call",
+                          label: "Phone / Direct Call",
+                        },
+                        { value: "Corporate", label: "Corporate" },
+                        { value: "Travel Agent", label: "Travel Agent" },
+                      ]}
+                    />
                   </div>
 
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-stone-700">
-                      Assign Room *
+                      Room Number *
                     </label>
-                    <select
+                    <input
                       required
-                      value={officeForm.roomId}
-                      onChange={(e) => {
-                        const rm = hotel.availableRooms.find(
-                          (r) => r.id === e.target.value
-                        );
+                      value={officeForm.roomNumber}
+                      onChange={(e) =>
                         setOfficeForm({
                           ...officeForm,
-                          roomId: e.target.value,
-                          nightlyRate: rm
-                            ? rm.basePrice
-                            : officeForm.nightlyRate,
-                        });
-                      }}
-                      className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm font-semibold outline-none focus:border-[#7c9a4d]"
-                    >
-                      <option value="">Select Available Room</option>
-                      {hotel.availableRooms.map((r) => (
-                        <option key={r.id} value={r.id}>
-                          Room #{r.roomNumber} ({r.roomType} • Fl {r.floor}) —{" "}
-                          {formatINR(r.basePrice)}/night
-                        </option>
-                      ))}
-                    </select>
+                          roomNumber: e.target.value,
+                        })
+                      }
+                      placeholder="Enter room # (e.g., 101)"
+                      className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 font-mono text-sm font-bold text-[#121312] outline-none focus:border-[#7c9a4d]"
+                    />
+                    {hotel.availableRooms.length > 0 && (
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                        <span className="text-[11px] font-medium text-[#5a5f58]">
+                          Available:
+                        </span>
+                        {hotel.availableRooms.map((r) => {
+                          const selected =
+                            officeForm.roomNumber.trim().toLowerCase() ===
+                            r.roomNumber.toLowerCase();
+                          return (
+                            <button
+                              key={r.id}
+                              type="button"
+                              onClick={() =>
+                                setOfficeForm({
+                                  ...officeForm,
+                                  roomNumber: r.roomNumber,
+                                  nightlyRate:
+                                    r.basePrice > 0
+                                      ? String(r.basePrice)
+                                      : officeForm.nightlyRate,
+                                })
+                              }
+                              className={`rounded-lg border px-2 py-0.5 font-mono text-[11px] font-semibold transition ${
+                                selected
+                                  ? "border-[#7c9a4d] bg-[#f2f6ea] text-[#536c2c]"
+                                  : "border-stone-200 bg-[#fafaf8] text-stone-700 hover:border-stone-300"
+                              }`}
+                            >
+                              #{r.roomNumber} ({formatINR(r.basePrice)})
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-2 gap-3">
@@ -624,14 +653,15 @@ export function PendingCheckInsClient({
                         type="number"
                         required
                         min={1}
+                        placeholder="e.g., 2800"
                         value={officeForm.nightlyRate}
                         onChange={(e) =>
                           setOfficeForm({
                             ...officeForm,
-                            nightlyRate: Number(e.target.value),
+                            nightlyRate: e.target.value,
                           })
                         }
-                        className="w-full rounded-xl border border-stone-300 px-3 py-2 font-mono text-sm outline-none focus:border-[#7c9a4d]"
+                        className="w-full rounded-xl border border-stone-300 px-3 py-2 font-mono text-sm font-semibold outline-none focus:border-[#7c9a4d]"
                       />
                     </div>
                     <div>
@@ -641,11 +671,12 @@ export function PendingCheckInsClient({
                       <input
                         type="number"
                         min={0}
+                        placeholder="0"
                         value={officeForm.advancePaid}
                         onChange={(e) =>
                           setOfficeForm({
                             ...officeForm,
-                            advancePaid: Number(e.target.value),
+                            advancePaid: e.target.value,
                           })
                         }
                         className="w-full rounded-xl border border-stone-300 px-3 py-2 font-mono text-sm outline-none focus:border-[#7c9a4d]"
@@ -670,7 +701,11 @@ export function PendingCheckInsClient({
 
                   <button
                     type="submit"
-                    disabled={busy || !officeForm.roomId}
+                    disabled={
+                      busy ||
+                      !officeForm.roomNumber.trim() ||
+                      !(Number(officeForm.nightlyRate) > 0)
+                    }
                     className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#7c9a4d] py-3 text-sm font-bold text-white shadow-sm hover:bg-[#648237] disabled:opacity-50"
                   >
                     {busy ? (
@@ -691,8 +726,8 @@ export function PendingCheckInsClient({
       {/* Attached ID Preview Lightbox */}
       {idPreview && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-stone-200 px-5 py-3.5">
+          <div className="max-h-[92svh] w-full max-w-lg overflow-y-auto rounded-2xl border border-stone-200 bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-stone-200 px-4 py-3 sm:px-5 sm:py-3.5">
               <h3 className="truncate text-sm font-bold text-[#121312]">
                 {idPreview.guestName} — {idPreview.fileName}
               </h3>

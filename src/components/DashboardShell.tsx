@@ -5,6 +5,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { signOut } from "next-auth/react";
 import type { MemberRole } from "@prisma/client";
 import {
+  Activity,
   BarChart3,
   BedDouble,
   Building2,
@@ -14,6 +15,7 @@ import {
   LogOut,
   Menu,
   Receipt,
+  UserCog,
   Users,
   X,
   type LucideIcon,
@@ -60,8 +62,11 @@ function getNavSections(role: MemberRole): NavSection[] {
         title: "Admin Console",
         items: [
           { href: "/dashboard/reports", label: "Admin Reports", icon: BarChart3 },
-          { href: "/dashboard/hotels", label: "Hotels & Rooms", icon: Building2 },
+          { href: "/dashboard/logs", label: "Active Logs", icon: Activity },
+          { href: "/dashboard/hotels", label: "Manage Hotels", icon: Building2 },
+          { href: "/dashboard/rooms", label: "Manage Rooms", icon: BedDouble },
           { href: "/dashboard/team", label: "Team & Logins", icon: Users },
+          { href: "/dashboard/profile", label: "Update Profile", icon: UserCog },
           {
             href: "/pricing",
             label: "Upgrade Logins",
@@ -69,10 +74,6 @@ function getNavSections(role: MemberRole): NavSection[] {
             accent: "emerald",
           },
         ],
-      },
-      {
-        title: "Property Desk",
-        items: FRONT_DESK_ITEMS,
       },
     ];
   }
@@ -86,7 +87,6 @@ function getNavSections(role: MemberRole): NavSection[] {
       {
         title: "Property Management",
         items: [
-          { href: "/dashboard/hotels", label: "Property Rooms", icon: Building2 },
           { href: "/dashboard/reports", label: "Property Report", icon: BarChart3 },
         ],
       },
@@ -172,6 +172,7 @@ export function DashboardShell({
     name?: string | null;
     email?: string | null;
     organizationName: string;
+    organizationLogo?: string | null;
     role: MemberRole;
     assignedHotel: {
       id: string;
@@ -195,14 +196,14 @@ export function DashboardShell({
   const brandSubtitle = isAdmin
     ? user.organizationName
     : user.assignedHotel
-      ? `${user.assignedHotel.code} • ${user.assignedHotel.city}`
+      ? user.assignedHotel.city !== "-"
+        ? user.assignedHotel.city
+        : "Front Desk"
       : "No Property Assigned";
 
   const roleBadgeLabel = isAdmin
     ? "ORG ADMIN • ALL HOTELS"
-    : user.assignedHotel
-      ? `${user.role.replace("_", " ")} • ${user.assignedHotel.code}`
-      : user.role.replace("_", " ");
+    : user.role.replace("_", " ");
 
   const homeHref = isAdmin ? "/dashboard/reports" : "/dashboard";
 
@@ -210,23 +211,43 @@ export function DashboardShell({
     <div className="flex h-full flex-col justify-between bg-[#121312] p-4 text-stone-200">
       <div>
         <Link href={homeHref} className="flex items-center gap-2.5 px-2 py-2">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/10 text-white">
-            <Building2 className="h-5 w-5" />
-          </div>
+          {isAdmin && user.organizationLogo ? (
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-white/15 bg-white p-0.5">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={user.organizationLogo}
+                alt={user.organizationName}
+                className="h-full w-full object-contain"
+              />
+            </div>
+          ) : (
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/10 text-white">
+              <Building2 className="h-5 w-5" />
+            </div>
+          )}
           <div className="min-w-0 leading-tight">
             {isAdmin ? (
-              <p className="truncate text-sm font-bold tracking-tight text-white">
-                Duocore{" "}
-                <span className="ml-0.5 font-script text-[1.12em] font-normal tracking-[0.03em] text-[#a8c673]">
-                  StayOS
-                </span>
-              </p>
+              <>
+                <p className="truncate text-[15px] font-bold tracking-tight text-white">
+                  {user.organizationName}
+                </p>
+                <p className="truncate text-[11px] font-medium text-stone-400">
+                  Duocore{" "}
+                  <span className="ml-0.5 font-script text-[1.12em] font-normal tracking-[0.03em] text-[#a8c673]">
+                    StayOS
+                  </span>
+                </p>
+              </>
             ) : (
-              <p className="truncate text-sm font-bold text-white">{brandTitle}</p>
+              <>
+                <p className="truncate text-sm font-bold text-white">
+                  {brandTitle}
+                </p>
+                <p className="truncate text-[11px] text-stone-400">
+                  {brandSubtitle}
+                </p>
+              </>
             )}
-            <p className="truncate text-[11px] text-stone-400">
-              {brandSubtitle}
-            </p>
           </div>
         </Link>
 
@@ -262,7 +283,7 @@ export function DashboardShell({
 
   if (hideChromeForKiosk) {
     return (
-      <div className="min-h-screen bg-[#fafaf8] p-4 sm:p-6 lg:p-8">
+      <div className="min-h-screen bg-[#fafaf8] p-3 sm:p-6 lg:p-8">
         {children}
       </div>
     );
@@ -276,40 +297,59 @@ export function DashboardShell({
       {/* Mobile Sidebar */}
       {sidebarOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
-          <div className="w-64">{navContent}</div>
+          <div className="h-full w-72 max-w-[82vw] overflow-y-auto shadow-2xl">
+            {navContent}
+          </div>
           <div
-            className="flex-1 bg-black/60"
+            className="flex-1 bg-black/60 backdrop-blur-[1px]"
             onClick={() => setSidebarOpen(false)}
           />
         </div>
       )}
 
       {/* Main Content */}
-      <div className="flex flex-1 flex-col overflow-x-hidden">
-        <header className="flex h-14 items-center justify-between border-b border-stone-200 bg-white px-4 lg:hidden">
+      <div className="flex min-w-0 flex-1 flex-col overflow-x-hidden">
+        <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-stone-200 bg-white/95 px-3.5 backdrop-blur-md lg:hidden">
           <button
             type="button"
             onClick={() => setSidebarOpen(true)}
-            className="rounded-lg p-1.5 text-stone-600 hover:bg-stone-100"
+            aria-label="Open navigation menu"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-stone-200 bg-white text-stone-700 hover:bg-stone-50"
           >
-            {sidebarOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-          </button>
-          <span className="truncate text-sm font-bold text-[#121312]">
-            {isAdmin ? (
-              <>
-                Duocore{" "}
-                <span className="ml-0.5 font-script text-[1.12em] font-normal tracking-[0.03em] text-[#648237]">
-                  StayOS
-                </span>
-              </>
+            {sidebarOpen ? (
+              <X className="h-5 w-5" />
             ) : (
-              brandTitle
+              <Menu className="h-5 w-5" />
             )}
-          </span>
-          <div className="w-8" />
+          </button>
+
+          <Link
+            href={homeHref}
+            className="flex min-w-0 items-center gap-2 px-2"
+          >
+            {isAdmin && user.organizationLogo ? (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img
+                src={user.organizationLogo}
+                alt={user.organizationName}
+                className="h-7 w-7 shrink-0 rounded-lg border border-stone-200 bg-white object-contain p-0.5"
+              />
+            ) : (
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#f2f6ea] text-[#536c2c]">
+                <Building2 className="h-4 w-4" />
+              </span>
+            )}
+            <span className="truncate text-sm font-bold text-[#121312]">
+              {isAdmin ? user.organizationName : brandTitle}
+            </span>
+          </Link>
+
+          <div className="w-9" />
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8">{children}</main>
+        <main className="min-w-0 flex-1 p-3.5 pb-20 sm:p-6 lg:p-8">
+          {children}
+        </main>
       </div>
     </div>
   );

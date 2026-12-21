@@ -7,6 +7,7 @@ import {
 } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { publishOrgEvent } from "@/lib/realtime";
+import { recordFrontDeskActivity } from "@/lib/activity-logs";
 
 const updateChargeSchema = z.object({
   description: z.string().min(2),
@@ -39,6 +40,10 @@ export async function PATCH(
         ...(hotelWhere.id ? { hotelId: hotelWhere.id } : {}),
         status: "CHECKED_IN",
       },
+      include: {
+        guest: { select: { fullName: true } },
+        room: { select: { roomNumber: true } },
+      },
     });
 
     if (!booking) {
@@ -63,6 +68,22 @@ export async function PATCH(
         category: parsed.data.category,
         amount: parsed.data.amount,
       },
+    });
+
+    await recordFrontDeskActivity({
+      organizationId: ctx.organizationId,
+      hotelId: booking.hotelId,
+      bookingId: booking.id,
+      actionType: "CHARGE_UPDATED",
+      actionLabel: "Extra Charge Updated",
+      details: `${charge.description} (${charge.category}) • ₹${Number(
+        charge.amount
+      ).toFixed(2)}`,
+      roomNumber: booking.room?.roomNumber ?? null,
+      guestName: booking.guest.fullName,
+      performedById: ctx.userId,
+      performedByName: ctx.name,
+      performedByRole: ctx.role,
     });
 
     publishOrgEvent(ctx.organizationId, booking.hotelId, "booking:updated");
@@ -93,6 +114,10 @@ export async function DELETE(
         ...(hotelWhere.id ? { hotelId: hotelWhere.id } : {}),
         status: "CHECKED_IN",
       },
+      include: {
+        guest: { select: { fullName: true } },
+        room: { select: { roomNumber: true } },
+      },
     });
 
     if (!booking) {
@@ -112,6 +137,22 @@ export async function DELETE(
 
     await prisma.extraCharge.delete({
       where: { id: existing.id },
+    });
+
+    await recordFrontDeskActivity({
+      organizationId: ctx.organizationId,
+      hotelId: booking.hotelId,
+      bookingId: booking.id,
+      actionType: "CHARGE_DELETED",
+      actionLabel: "Extra Charge Removed",
+      details: `Removed ${existing.description} (${existing.category}) • ₹${Number(
+        existing.amount
+      ).toFixed(2)}`,
+      roomNumber: booking.room?.roomNumber ?? null,
+      guestName: booking.guest.fullName,
+      performedById: ctx.userId,
+      performedByName: ctx.name,
+      performedByRole: ctx.role,
     });
 
     publishOrgEvent(ctx.organizationId, booking.hotelId, "booking:updated");

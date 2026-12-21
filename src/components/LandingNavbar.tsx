@@ -9,8 +9,11 @@ export function LandingNavbar() {
   const { data: session } = useSession();
   const [mobileOpen, setMobileOpen] = useState(false);
 
-  const dashboardHref =
-    session?.user?.role === "ORG_ADMIN" ? "/dashboard/reports" : "/dashboard";
+  const dashboardHref = session?.user?.isSuperAdmin
+    ? "/superadmin"
+    : session?.user?.role === "ORG_ADMIN"
+      ? "/dashboard/reports"
+      : "/dashboard";
 
   return (
     <div className="sticky top-0 z-50 px-4 pt-3.5 sm:px-6 lg:px-8">

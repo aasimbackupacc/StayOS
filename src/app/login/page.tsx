@@ -26,13 +26,20 @@ export default function LoginPage() {
 
     if (res?.error) {
       setLoading(false);
-      setError("Invalid email or password. Please try again.");
+      setError(
+        res.code === "RATE_LIMITED"
+          ? "Too many failed login attempts. Please wait 15 minutes before trying again."
+          : "Invalid email or password. Please try again."
+      );
       return;
     }
 
     const session = await getSession();
-    const target =
-      session?.user?.role === "ORG_ADMIN" ? "/dashboard/reports" : "/dashboard";
+    const target = session?.user?.isSuperAdmin
+      ? "/superadmin"
+      : session?.user?.role === "ORG_ADMIN"
+        ? "/dashboard/reports"
+        : "/dashboard";
 
     router.push(target);
     router.refresh();
@@ -91,7 +98,7 @@ export default function LoginPage() {
             </Link>
             <h2 className="text-2xl font-bold text-[#121312]">Sign in</h2>
             <p className="mt-1 text-sm text-[#5a5f58]">
-              Enter your hotel staff or admin credentials.
+              Enter your hotel staff email &amp; 4-digit PIN, or admin password.
             </p>
           </div>
 
@@ -121,7 +128,7 @@ export default function LoginPage() {
 
             <div>
               <label className="mb-1.5 block text-xs font-semibold text-stone-700">
-                Password
+                Password / 4-Digit PIN
               </label>
               <div className="relative">
                 <Lock className="absolute top-3 left-3.5 h-4 w-4 text-stone-400" />
@@ -130,7 +137,7 @@ export default function LoginPage() {
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
+                  placeholder="Enter password or 4-digit PIN"
                   className="w-full rounded-xl border border-stone-300 py-2.5 pr-4 pl-10 text-sm text-[#121312] outline-none focus:border-[#7c9a4d] focus:ring-2 focus:ring-[#7c9a4d]/15"
                 />
               </div>

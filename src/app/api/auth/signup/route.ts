@@ -2,7 +2,14 @@ import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { getPlanById, normalizeHotelCount } from "@/lib/plans";
+import { validateCouponCode } from "@/lib/coupons";
+import {
+  BYPASS_RAZORPAY_CHECKOUT,
+  applyDiscountPaise,
+  calculatePlanTotalPaise,
+  getPlanById,
+  normalizeHotelCount,
+} from "@/lib/plans";
 import { slugify } from "@/lib/utils";
 
 const signupSchema = z.object({
@@ -15,6 +22,7 @@ const signupSchema = z.object({
     .min(1, "Enter at least 1 hotel")
     .max(500, "Maximum 500 hotels per online checkout")
     .default(1),
+  couponCode: z.string().trim().optional(),
   name: z.string().min(2, "Full name is required"),
   email: z.string().email("Valid email is required"),
   password: z.string().min(6, "Password must be at least 6 characters"),
@@ -46,6 +54,21 @@ export async function POST(req: Request) {
     }
     const hotelCount = normalizeHotelCount(parsed.data.hotelCount);
 
+    const rawCoupon = parsed.data.couponCode?.trim();
+    const coupon = rawCoupon ? validateCouponCode(rawCoupon) : null;
+    if (rawCoupon && !coupon) {
+      return NextResponse.json(
+        { error: "Invalid or expired coupon code." },
+        { status: 400 }
+      );
+    }
+
+    const { finalPaise } = applyDiscountPaise(
+      calculatePlanTotalPaise(plan, hotelCount),
+      coupon?.discountPercent ?? 0
+    );
+    const activateImmediately = BYPASS_RAZORPAY_CHECKOUT || finalPaise <= 0;
+
     const email = parsed.data.email.toLowerCase().trim();
     const existing = await prisma.user.findUnique({ where: { email } });
     if (existing) {
@@ -60,6 +83,9 @@ export async function POST(req: Request) {
     const uniqueSlug = `${baseSlug}-${Math.random().toString(36).slice(2, 6)}`;
 
     const result = await prisma.$transaction(async (tx) => {
+      const periodEnd = new Date();
+      periodEnd.setDate(periodEnd.getDate() + plan.durationDays);
+
       const org = await tx.organization.create({
         data: {
           name: parsed.data.organizationName.trim(),
@@ -67,11 +93,12 @@ export async function POST(req: Request) {
           billingEmail: email,
           phone: parsed.data.phone?.trim() || null,
           planType: plan.planType,
-          planCode: plan.id,
+          razorpaySubscriptionId: `plan:${plan.id}${coupon ? `:coupon:${coupon.code}` : ""}`,
           billingCycle: plan.billingCycle,
           maxHotels: hotelCount,
           maxLogins: hotelCount,
-          subscriptionStatus: "PAST_DUE",
+          subscriptionStatus: activateImmediately ? "ACTIVE" : "PAST_DUE",
+          currentPeriodEnd: activateImmediately ? periodEnd : null,
         },
       });
 

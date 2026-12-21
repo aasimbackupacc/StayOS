@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { redirect } from "next/navigation";
 import { getScopedHotelFilter, getSessionContext } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { CheckInClient } from "@/components/CheckInClient";
@@ -13,7 +14,11 @@ export default async function CheckInPage({
   const ctx = await getSessionContext();
   if (!ctx) return null;
 
-  const isAdmin = ctx.role === "ORG_ADMIN";
+  if (ctx.role === "ORG_ADMIN") {
+    redirect("/dashboard/reports");
+  }
+
+  const isAdmin = false;
 
   if (!isAdmin && !ctx.hotelId) {
     return (

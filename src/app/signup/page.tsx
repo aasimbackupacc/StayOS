@@ -1,50 +1,52 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { signIn } from "next-auth/react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
+  ArrowLeft,
   ArrowRight,
   Building2,
   CheckCircle2,
   CreditCard,
+  Eye,
+  EyeOff,
   Loader2,
   Lock,
+  Mail,
   Minus,
   Plus,
+  ShieldCheck,
+  Sparkles,
+  Tag,
+  User,
+  X,
 } from "lucide-react";
 import {
+  BYPASS_RAZORPAY_CHECKOUT,
   PRICING_PLANS,
+  applyDiscountInr,
   calculatePlanTotalInr,
   getPlanById,
   normalizeHotelCount,
+  type PlanId,
 } from "@/lib/plans";
+import { COUNTRY_CODES, formatPhoneWithCode } from "@/lib/country-codes";
+import { CustomSelect } from "@/components/CustomSelect";
 import { formatINR } from "@/lib/utils";
 
-const COUNTRY_CODES = [
-  { code: "+91", label: "India (+91)" },
-  { code: "+971", label: "UAE (+971)" },
-  { code: "+1", label: "USA / Canada (+1)" },
-  { code: "+44", label: "UK (+44)" },
-  { code: "+65", label: "Singapore (+65)" },
-  { code: "+61", label: "Australia (+61)" },
-  { code: "+966", label: "Saudi Arabia (+966)" },
-  { code: "+974", label: "Qatar (+974)" },
-  { code: "+977", label: "Nepal (+977)" },
-  { code: "+94", label: "Sri Lanka (+94)" },
-  { code: "+880", label: "Bangladesh (+880)" },
-  { code: "+66", label: "Thailand (+66)" },
-  { code: "+60", label: "Malaysia (+60)" },
-  { code: "+49", label: "Germany (+49)" },
-  { code: "+33", label: "France (+33)" },
-];
+type CouponState = {
+  code: string;
+  discountPercent: number;
+} | null;
 
 function SignupForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const selectedPlan = getPlanById(searchParams.get("plan"));
   const initialHotels = normalizeHotelCount(searchParams.get("hotels"));
+  const urlCoupon = searchParams.get("coupon");
 
   const [form, setForm] = useState({
     organizationName: "",
@@ -55,16 +57,52 @@ function SignupForm() {
     email: "",
     password: "",
   });
+  const [couponInput, setCouponInput] = useState(
+    urlCoupon ? urlCoupon.toUpperCase() : ""
+  );
+  const [appliedCoupon, setAppliedCoupon] = useState<CouponState>(null);
+  const [couponBusy, setCouponBusy] = useState(false);
+  const [couponError, setCouponError] = useState<string | null>(null);
+
+  const [showPassword, setShowPassword] = useState(false);
   const [emailUnlocked, setEmailUnlocked] = useState(false);
   const [passwordUnlocked, setPasswordUnlocked] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    const code = urlCoupon?.trim().toUpperCase();
+    if (!code) return;
+    let cancelled = false;
+    fetch("/api/coupons/validate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code }),
+    })
+      .then((res) => res.json().then((d) => ({ ok: res.ok, d })))
+      .then(({ ok, d }) => {
+        if (cancelled) return;
+        if (ok && d.valid) {
+          setAppliedCoupon({
+            code: d.code,
+            discountPercent: d.discountPercent,
+          });
+          setCouponInput(d.code);
+        }
+      })
+      .catch(() => {
+        // Ignore URL pre-check errors
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [urlCoupon]);
+
   // Hard UI guard: nobody can create an account without choosing one of the 3 plans first.
   if (!selectedPlan) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-[#fafaf8] px-4 py-12 sm:px-6 lg:px-8">
-        <div className="w-full max-w-3xl rounded-3xl border border-stone-200 bg-white p-8 shadow-sm sm:p-10">
+        <div className="w-full max-w-4xl rounded-3xl border border-stone-200 bg-white p-8 shadow-sm sm:p-10">
           <div className="text-center">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-[#cde0ad] bg-[#f2f6ea] px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#536c2c]">
               <Lock className="h-3.5 w-3.5" />
@@ -161,7 +199,61 @@ function SignupForm() {
   }
 
   const safeHotels = normalizeHotelCount(form.hotelCount);
-  const totalPayableInr = calculatePlanTotalInr(selectedPlan, safeHotels);
+  const baseTotalInr = calculatePlanTotalInr(selectedPlan, safeHotels);
+  const { originalInr, discountInr, finalInr } = applyDiscountInr(
+    baseTotalInr,
+    appliedCoupon?.discountPercent ?? 0
+  );
+
+  function switchPlanInUrl(planId: PlanId) {
+    const qs = new URLSearchParams({
+      plan: planId,
+      hotels: String(safeHotels),
+    });
+    if (appliedCoupon?.code) {
+      qs.set("coupon", appliedCoupon.code);
+    }
+    router.replace(`/signup?${qs.toString()}`);
+  }
+
+  async function handleApplyCoupon() {
+    setCouponError(null);
+    const trimmed = couponInput.trim().toUpperCase();
+    if (!trimmed) {
+      setCouponError("Enter a coupon code.");
+      return;
+    }
+
+    setCouponBusy(true);
+    try {
+      const res = await fetch("/api/coupons/validate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: trimmed }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.valid) {
+        setAppliedCoupon(null);
+        setCouponError(data.error || "Invalid coupon code.");
+        return;
+      }
+      setAppliedCoupon({
+        code: data.code,
+        discountPercent: data.discountPercent,
+      });
+      setCouponInput(data.code);
+    } catch {
+      setCouponError("Could not validate coupon code.");
+    } finally {
+      setCouponBusy(false);
+    }
+  }
+
+  function handleRemoveCoupon() {
+    setAppliedCoupon(null);
+    setCouponInput("");
+    setCouponError(null);
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -170,9 +262,8 @@ function SignupForm() {
     setLoading(true);
 
     try {
-      const formattedPhone = form.phone.trim()
-        ? `${form.countryCode} ${form.phone.trim()}`
-        : undefined;
+      const formattedPhone =
+        formatPhoneWithCode(form.countryCode, form.phone) || undefined;
 
       const res = await fetch("/api/auth/signup", {
         method: "POST",
@@ -180,6 +271,7 @@ function SignupForm() {
         body: JSON.stringify({
           planId: selectedPlan.id,
           hotelCount: safeHotels,
+          couponCode: appliedCoupon?.code,
           organizationName: form.organizationName,
           name: form.name,
           phone: formattedPhone,
@@ -199,9 +291,19 @@ function SignupForm() {
         redirect: false,
       });
 
-      router.push(
-        `/pricing?plan=${selectedPlan.id}&hotels=${safeHotels}&checkout=1`
-      );
+      if (BYPASS_RAZORPAY_CHECKOUT || finalInr <= 0) {
+        router.push("/dashboard/hotels");
+      } else {
+        const qs = new URLSearchParams({
+          plan: selectedPlan.id,
+          hotels: String(safeHotels),
+          checkout: "1",
+        });
+        if (appliedCoupon?.code) {
+          qs.set("coupon", appliedCoupon.code);
+        }
+        router.push(`/pricing?${qs.toString()}`);
+      }
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Signup failed");
@@ -210,147 +312,203 @@ function SignupForm() {
   }
 
   return (
-    <div className="flex min-h-screen bg-[#fafaf8]">
-      <div className="hidden w-5/12 flex-col justify-between bg-[#121312] p-12 text-white lg:flex">
-        <Link href="/" className="flex items-center gap-2.5">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/15 bg-white/10">
-            <Building2 className="h-5 w-5" />
-          </div>
-          <span className="text-lg font-bold tracking-tight">
-            Duocore{" "}
-            <span className="ml-0.5 font-script text-[1.14em] font-normal tracking-[0.03em] text-[#a8c673]">
-              StayOS
-            </span>
-          </span>
-        </Link>
+    <div className="flex min-h-screen flex-col bg-[#fafaf8] lg:flex-row">
+      {/* Left Plan & Live Pricing Summary Rail (35% desktop width) */}
+      <aside className="relative flex flex-col justify-between overflow-hidden bg-[#121312] px-6 py-7 text-white lg:w-[35%] lg:max-w-[440px] lg:shrink-0 lg:px-9 lg:py-9">
+        <div className="pointer-events-none absolute -top-24 -left-24 h-64 w-64 rounded-full bg-[#7c9a4d]/15 blur-3xl" />
+        <div className="pointer-events-none absolute -right-24 -bottom-24 h-64 w-64 rounded-full bg-[#7c9a4d]/10 blur-3xl" />
 
-        <div className="space-y-6">
-          <div>
-            <span className="inline-flex rounded-full border border-[#7c9a4d]/40 bg-[#7c9a4d]/15 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#a8c673]">
-              Selected Plan &bull; {safeHotels} Hotel
-              {safeHotels > 1 ? "s" : ""}
-            </span>
-            <h2 className="mt-3 text-3xl font-bold leading-tight tracking-tight">
-              {selectedPlan.name}{" "}
-              <span className="font-mono text-[#a8c673]">
-                {formatINR(totalPayableInr)}
+        <div className="relative flex items-center justify-between gap-3">
+          <Link href="/" className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/15 bg-white/10">
+              <Building2 className="h-4.5 w-4.5" />
+            </div>
+            <span className="text-lg font-bold tracking-tight">
+              Duocore{" "}
+              <span className="ml-0.5 font-script text-[1.14em] font-normal tracking-[0.03em] text-[#a8c673]">
+                StayOS
               </span>
-            </h2>
-            <p className="mt-1.5 font-mono text-xs text-stone-400">
-              {formatINR(selectedPlan.priceInr)} / hotel &times; {safeHotels}{" "}
-              hotel{safeHotels > 1 ? "s" : ""} ({safeHotels} login
-              {safeHotels > 1 ? "s" : ""})
-            </p>
-            <p className="mt-2.5 text-sm text-stone-300">
-              {selectedPlan.tagline}
-            </p>
+            </span>
+          </Link>
+
+          <Link
+            href="/pricing"
+            className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-[11px] font-medium text-stone-300 transition hover:bg-white/10 hover:text-white"
+          >
+            <ArrowLeft className="h-3 w-3" /> Plans
+          </Link>
+        </div>
+
+        {/* Interactive Plan Switcher & Live Order Card */}
+        <div className="relative my-6 space-y-5 lg:my-0">
+          {/* Quick Plan Switcher Pills */}
+          <div className="grid grid-cols-3 gap-1 rounded-xl border border-white/10 bg-white/[0.04] p-1">
+            {PRICING_PLANS.map((p) => {
+              const active = p.id === selectedPlan.id;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => switchPlanInUrl(p.id)}
+                  className={`rounded-lg px-2 py-1.5 text-xs font-semibold transition ${
+                    active
+                      ? "bg-[#7c9a4d] text-white shadow-sm"
+                      : "text-stone-400 hover:bg-white/5 hover:text-stone-200"
+                  }`}
+                >
+                  {p.name}
+                </button>
+              );
+            })}
           </div>
 
-          <ul className="space-y-2.5 rounded-2xl border border-white/10 bg-white/[0.04] p-5 text-sm text-stone-300">
+          <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-5 backdrop-blur-sm">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1 rounded-full border border-[#7c9a4d]/40 bg-[#7c9a4d]/20 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#a8c673]">
+                <Sparkles className="h-2.5 w-2.5" />
+                {selectedPlan.name} &bull; {safeHotels} Hotel
+                {safeHotels > 1 ? "s" : ""}
+              </span>
+              {appliedCoupon && (
+                <span className="rounded-full bg-[#7c9a4d] px-2 py-0.5 text-[10px] font-bold text-white">
+                  {appliedCoupon.discountPercent}% OFF
+                </span>
+              )}
+            </div>
+
+            <div className="mt-4 flex flex-wrap items-baseline gap-2.5">
+              <span className="font-mono text-3xl font-extrabold tracking-tight text-white xl:text-4xl">
+                {formatINR(finalInr)}
+              </span>
+              {appliedCoupon && (
+                <span className="font-mono text-sm text-stone-500 line-through">
+                  {formatINR(originalInr)}
+                </span>
+              )}
+            </div>
+
+            <div className="mt-3 space-y-1.5 border-t border-white/10 pt-3 text-xs text-stone-400">
+              <div className="flex justify-between">
+                <span>
+                  {formatINR(selectedPlan.priceInr)} &times; {safeHotels} hotel
+                  {safeHotels > 1 ? "s" : ""}
+                </span>
+                <span className="font-mono text-stone-300">
+                  {formatINR(originalInr)}
+                </span>
+              </div>
+              {appliedCoupon && (
+                <div className="flex justify-between text-[#a8c673]">
+                  <span>Coupon ({appliedCoupon.code})</span>
+                  <span className="font-mono font-semibold">
+                    -{formatINR(discountInr)}
+                  </span>
+                </div>
+              )}
+              <div className="flex justify-between text-stone-300">
+                <span>Included Access</span>
+                <span className="font-semibold text-white">
+                  {safeHotels} Login{safeHotels > 1 ? "s" : ""} (1/hotel)
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <ul className="hidden space-y-2 text-xs text-stone-300 lg:block">
             {selectedPlan.features.map((item) => (
-              <li key={item} className="flex items-center gap-2.5">
-                <CheckCircle2 className="h-4 w-4 shrink-0 text-[#a8c673]" />
+              <li key={item} className="flex items-center gap-2">
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#a8c673]" />
                 <span>{item}</span>
               </li>
             ))}
           </ul>
-
-          <Link
-            href="/pricing"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-stone-400 transition hover:text-white"
-          >
-            Change selected plan &rarr;
-          </Link>
         </div>
 
-        <p className="text-xs text-stone-500">
-          Duocore StayOS &bull; Secured by Razorpay Checkout
-        </p>
-      </div>
+        <div className="relative hidden items-center gap-2 text-[11px] text-stone-400 lg:flex">
+          <ShieldCheck className="h-4 w-4 text-[#a8c673]" />
+          <span>
+            {BYPASS_RAZORPAY_CHECKOUT || finalInr <= 0
+              ? "Instant workspace activation • Strict per-hotel isolation"
+              : "Secured by Razorpay Checkout • 365-day annual license"}
+          </span>
+        </div>
+      </aside>
 
-      <div className="flex flex-1 items-center justify-center px-4 py-10 sm:px-6 lg:px-8">
-        <div className="w-full max-w-lg rounded-2xl border border-stone-200 bg-white p-8 shadow-sm">
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#cde0ad] bg-[#f2f6ea] px-4 py-2.5 text-xs">
+      {/* Right Wide Form Area (65% desktop width, wide horizontal grid to minimize vertical height) */}
+      <main className="flex flex-1 items-center justify-center px-4 py-6 sm:px-8 lg:px-12 lg:py-8">
+        <div className="w-full max-w-3xl rounded-3xl border border-stone-200/90 bg-white p-6 shadow-[0_20px_50px_-24px_rgba(18,19,18,0.16)] sm:p-8">
+          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-stone-100 pb-5">
             <div>
-              <span className="font-bold text-[#121312]">
-                {selectedPlan.name} Plan
-              </span>
-              <span className="text-stone-600">
-                {" "}
-                &bull; {safeHotels} Hotel{safeHotels > 1 ? "s" : ""} (
-                {formatINR(totalPayableInr)})
-              </span>
+              <h1 className="text-2xl font-bold tracking-tight text-[#121312]">
+                Create Organization Account
+              </h1>
+              <p className="mt-1 text-sm text-[#5a5f58]">
+                Configure your group workspace and hotel seats in under a
+                minute.
+              </p>
             </div>
-            <Link
-              href="/pricing"
-              className="font-semibold text-[#536c2c] hover:underline"
-            >
-              Change Plan
-            </Link>
-          </div>
-
-          <div className="mb-6">
-            <h1 className="text-2xl font-bold text-[#121312]">
-              Create Organization Account
-            </h1>
-            <p className="mt-1 text-sm text-[#5a5f58]">
-              Each hotel gets 1 dedicated login. Total adjusts automatically as
-              you enter your hotel count.
-            </p>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#cde0ad] bg-[#f2f6ea] px-3 py-1 text-[11px] font-bold text-[#536c2c]">
+              1 Login / Hotel
+            </span>
           </div>
 
           {error && (
-            <div className="mb-5 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-700">
+            <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-700">
               {error}
             </div>
           )}
 
-          <form onSubmit={handleSubmit} autoComplete="off" className="space-y-4">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="sm:col-span-2">
-                <label className="mb-1 block text-xs font-semibold text-stone-700">
+          <form
+            onSubmit={handleSubmit}
+            autoComplete="off"
+            className="mt-5 space-y-4"
+          >
+            {/* Row 1: Organization Name (7 cols) + Number of Hotels (5 cols) */}
+            <div className="grid gap-4 sm:grid-cols-12">
+              <div className="sm:col-span-7">
+                <label className="mb-1.5 block text-xs font-semibold text-stone-700">
                   Organization / Hotel Group Name *
                 </label>
-                <input
-                  type="text"
-                  required
-                  value={form.organizationName}
-                  onChange={(e) =>
-                    setForm({ ...form, organizationName: e.target.value })
-                  }
-                  placeholder="e.g., Royal Palm Hospitality"
-                  className="w-full rounded-xl border border-stone-300 px-3.5 py-2.5 text-sm outline-none focus:border-[#7c9a4d] focus:ring-2 focus:ring-[#7c9a4d]/15"
-                />
+                <div className="relative">
+                  <Building2 className="pointer-events-none absolute top-3 left-3.5 h-4 w-4 text-stone-400" />
+                  <input
+                    type="text"
+                    required
+                    value={form.organizationName}
+                    onChange={(e) =>
+                      setForm({ ...form, organizationName: e.target.value })
+                    }
+                    placeholder="e.g., Royal Palm Hospitality"
+                    className="h-10.5 w-full rounded-xl border border-stone-300 bg-white pr-3.5 pl-10 text-sm text-[#121312] outline-none transition focus:border-[#7c9a4d] focus:ring-2 focus:ring-[#7c9a4d]/15"
+                  />
+                </div>
               </div>
 
-              <div className="sm:col-span-2">
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-200 bg-[#fafaf8] px-4 py-3">
-                  <div>
-                    <label
-                      htmlFor="hotel-count-input"
-                      className="block text-xs font-semibold text-stone-700"
-                    >
-                      Number of Hotels *
-                    </label>
-                    <p className="text-[11px] text-stone-500">
-                      1 login per hotel &bull; {formatINR(selectedPlan.priceInr)}
-                      /hotel
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setForm((prev) => ({
-                          ...prev,
-                          hotelCount: Math.max(1, prev.hotelCount - 1),
-                        }))
-                      }
-                      aria-label="Decrease hotels"
-                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-stone-300 bg-white text-stone-700 hover:bg-stone-100"
-                    >
-                      <Minus className="h-3.5 w-3.5" />
-                    </button>
+              <div className="sm:col-span-5">
+                <label
+                  htmlFor="hotel-count-input"
+                  className="mb-1.5 block text-xs font-semibold text-stone-700"
+                >
+                  Number of Hotels *{" "}
+                  <span className="font-normal text-stone-400">
+                    ({safeHotels} login{safeHotels > 1 ? "s" : ""})
+                  </span>
+                </label>
+                <div className="flex h-10.5 items-center justify-between rounded-xl border border-stone-300 bg-[#fafaf8] px-1.5 focus-within:border-[#7c9a4d] focus-within:ring-2 focus-within:ring-[#7c9a4d]/15">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setForm((prev) => ({
+                        ...prev,
+                        hotelCount: Math.max(1, prev.hotelCount - 1),
+                      }))
+                    }
+                    aria-label="Decrease hotels"
+                    className="flex h-8 w-9 items-center justify-center rounded-lg border border-stone-200 bg-white text-stone-700 shadow-2xs transition hover:bg-stone-100"
+                  >
+                    <Minus className="h-3.5 w-3.5" />
+                  </button>
+                  <div className="flex items-baseline gap-1.5">
                     <input
                       id="hotel-count-input"
                       type="number"
@@ -364,58 +522,64 @@ function SignupForm() {
                           hotelCount: normalizeHotelCount(e.target.value),
                         })
                       }
-                      className="h-8 w-16 rounded-lg border border-stone-300 bg-white text-center font-mono text-sm font-bold text-[#121312] outline-none focus:border-[#7c9a4d]"
+                      className="w-12 bg-transparent text-center font-mono text-sm font-bold text-[#121312] outline-none"
                     />
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setForm((prev) => ({
-                          ...prev,
-                          hotelCount: Math.min(500, prev.hotelCount + 1),
-                        }))
-                      }
-                      aria-label="Increase hotels"
-                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-stone-300 bg-white text-stone-700 hover:bg-stone-100"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                    </button>
+                    <span className="text-xs font-medium text-stone-500">
+                      hotel{safeHotels > 1 ? "s" : ""}
+                    </span>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setForm((prev) => ({
+                        ...prev,
+                        hotelCount: Math.min(500, prev.hotelCount + 1),
+                      }))
+                    }
+                    aria-label="Increase hotels"
+                    className="flex h-8 w-9 items-center justify-center rounded-lg border border-stone-200 bg-white text-stone-700 shadow-2xs transition hover:bg-stone-100"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Row 2: Full Name (6 cols) + Unified Country Code & Phone (6 cols) */}
+            <div className="grid gap-4 sm:grid-cols-12">
+              <div className="sm:col-span-6">
+                <label className="mb-1.5 block text-xs font-semibold text-stone-700">
+                  Your Full Name *
+                </label>
+                <div className="relative">
+                  <User className="pointer-events-none absolute top-3 left-3.5 h-4 w-4 text-stone-400" />
+                  <input
+                    type="text"
+                    required
+                    value={form.name}
+                    onChange={(e) => setForm({ ...form, name: e.target.value })}
+                    placeholder="Aarav Sharma"
+                    className="h-10.5 w-full rounded-xl border border-stone-300 bg-white pr-3.5 pl-10 text-sm text-[#121312] outline-none transition focus:border-[#7c9a4d] focus:ring-2 focus:ring-[#7c9a4d]/15"
+                  />
                 </div>
               </div>
 
-              <div className="sm:col-span-2">
-                <label className="mb-1 block text-xs font-semibold text-stone-700">
-                  Your Full Name *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  placeholder="Aarav Sharma"
-                  className="w-full rounded-xl border border-stone-300 px-3.5 py-2.5 text-sm outline-none focus:border-[#7c9a4d] focus:ring-2 focus:ring-[#7c9a4d]/15"
-                />
-              </div>
-
-              <div className="sm:col-span-2">
-                <label className="mb-1 block text-xs font-semibold text-stone-700">
+              <div className="sm:col-span-6">
+                <label className="mb-1.5 block text-xs font-semibold text-stone-700">
                   Phone Number
                 </label>
-                <div className="flex gap-2">
-                  <select
-                    aria-label="Country code"
+                <div className="flex h-10.5 overflow-hidden rounded-xl border border-stone-300 bg-white transition focus-within:border-[#7c9a4d] focus-within:ring-2 focus-within:ring-[#7c9a4d]/15">
+                  <CustomSelect
+                    variant="embedded"
+                    ariaLabel="Country code"
                     value={form.countryCode}
-                    onChange={(e) =>
-                      setForm({ ...form, countryCode: e.target.value })
-                    }
-                    className="w-40 shrink-0 rounded-xl border border-stone-300 bg-white px-3 py-2.5 text-sm text-[#121312] outline-none focus:border-[#7c9a4d] focus:ring-2 focus:ring-[#7c9a4d]/15"
-                  >
-                    {COUNTRY_CODES.map((c) => (
-                      <option key={c.code} value={c.code}>
-                        {c.label}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(code) => setForm({ ...form, countryCode: code })}
+                    className="h-full w-[132px] shrink-0 border-r border-stone-200"
+                    options={COUNTRY_CODES.map((c) => ({
+                      value: c.code,
+                      label: c.label,
+                    }))}
+                  />
                   <input
                     type="tel"
                     autoComplete="off"
@@ -424,101 +588,211 @@ function SignupForm() {
                       setForm({ ...form, phone: e.target.value })
                     }
                     placeholder="98765 43210"
-                    className="w-full rounded-xl border border-stone-300 px-3.5 py-2.5 text-sm outline-none focus:border-[#7c9a4d] focus:ring-2 focus:ring-[#7c9a4d]/15"
+                    className="h-full w-full bg-white px-3 text-sm text-[#121312] outline-none"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Row 3: Work Email (6 cols) + Password (6 cols) */}
+            <div className="grid gap-4 sm:grid-cols-12">
+              <div className="sm:col-span-6">
+                <label className="mb-1.5 block text-xs font-semibold text-stone-700">
+                  Work Email *
+                </label>
+                <div className="relative">
+                  <Mail className="pointer-events-none absolute top-3 left-3.5 h-4 w-4 text-stone-400" />
+                  <input
+                    type="email"
+                    name="signup_work_email"
+                    autoComplete="off"
+                    data-lpignore="true"
+                    data-form-type="other"
+                    readOnly={!emailUnlocked}
+                    onPointerDown={() => setEmailUnlocked(true)}
+                    onFocus={() => setEmailUnlocked(true)}
+                    required
+                    value={form.email}
+                    onChange={(e) =>
+                      setForm({ ...form, email: e.target.value })
+                    }
+                    placeholder="owner@royalpalm.in"
+                    className="h-10.5 w-full rounded-xl border border-stone-300 bg-white pr-3.5 pl-10 text-sm text-[#121312] outline-none transition focus:border-[#7c9a4d] focus:ring-2 focus:ring-[#7c9a4d]/15"
                   />
                 </div>
               </div>
 
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-stone-700">
-                  Work Email *
-                </label>
-                <input
-                  type="email"
-                  name="signup_work_email"
-                  autoComplete="off"
-                  data-lpignore="true"
-                  data-form-type="other"
-                  readOnly={!emailUnlocked}
-                  onPointerDown={() => setEmailUnlocked(true)}
-                  onFocus={() => setEmailUnlocked(true)}
-                  required
-                  value={form.email}
-                  onChange={(e) => setForm({ ...form, email: e.target.value })}
-                  placeholder="owner@royalpalm.in"
-                  className="w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#7c9a4d] focus:ring-2 focus:ring-[#7c9a4d]/15"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-stone-700">
+              <div className="sm:col-span-6">
+                <label className="mb-1.5 block text-xs font-semibold text-stone-700">
                   Password (min 6 chars) *
                 </label>
-                <input
-                  type="password"
-                  name="signup_new_password"
-                  autoComplete="new-password"
-                  data-lpignore="true"
-                  data-form-type="other"
-                  readOnly={!passwordUnlocked}
-                  onPointerDown={() => setPasswordUnlocked(true)}
-                  onFocus={() => setPasswordUnlocked(true)}
-                  required
-                  minLength={6}
-                  value={form.password}
-                  onChange={(e) =>
-                    setForm({ ...form, password: e.target.value })
-                  }
-                  placeholder="••••••••"
-                  className="w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#7c9a4d] focus:ring-2 focus:ring-[#7c9a4d]/15"
-                />
+                <div className="relative">
+                  <Lock className="pointer-events-none absolute top-3 left-3.5 h-4 w-4 text-stone-400" />
+                  <input
+                    type={showPassword ? "text" : "password"}
+                    name="signup_new_password"
+                    autoComplete="new-password"
+                    data-lpignore="true"
+                    data-form-type="other"
+                    readOnly={!passwordUnlocked}
+                    onPointerDown={() => setPasswordUnlocked(true)}
+                    onFocus={() => setPasswordUnlocked(true)}
+                    required
+                    minLength={6}
+                    value={form.password}
+                    onChange={(e) =>
+                      setForm({ ...form, password: e.target.value })
+                    }
+                    placeholder="••••••••"
+                    className="h-10.5 w-full rounded-xl border border-stone-300 bg-white pr-10 pl-10 text-sm text-[#121312] outline-none transition focus:border-[#7c9a4d] focus:ring-2 focus:ring-[#7c9a4d]/15"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPasswordUnlocked(true);
+                      setShowPassword((prev) => !prev);
+                    }}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    className="absolute top-2.5 right-2.5 rounded-lg p-1 text-stone-400 transition hover:bg-stone-100 hover:text-stone-700"
+                  >
+                    {showPassword ? (
+                      <EyeOff className="h-4 w-4" />
+                    ) : (
+                      <Eye className="h-4 w-4" />
+                    )}
+                  </button>
+                </div>
               </div>
             </div>
 
-            <div className="rounded-xl border border-stone-200 bg-[#fafaf8] px-4 py-3 text-xs">
-              <div className="flex items-center justify-between text-stone-600">
-                <span>
-                  {selectedPlan.name} ({safeHotels} hotel
-                  {safeHotels > 1 ? "s" : ""} &times;{" "}
-                  {formatINR(selectedPlan.priceInr)})
-                </span>
-                <span className="font-mono text-sm font-bold text-[#121312]">
-                  {formatINR(totalPayableInr)}
-                </span>
+            {/* Row 4: Coupon Code (6 cols) + Payable Total & Primary CTA (6 cols) */}
+            <div className="grid items-end gap-4 border-t border-stone-100 pt-4 sm:grid-cols-12">
+              <div className="sm:col-span-6">
+                <label className="mb-1.5 block text-xs font-semibold text-stone-700">
+                  Coupon Code{" "}
+                  <span className="font-normal text-stone-400">(Optional)</span>
+                </label>
+                {appliedCoupon ? (
+                  <div className="flex h-11 items-center justify-between gap-2 rounded-xl border border-[#cde0ad] bg-[#f2f6ea] px-3 text-xs">
+                    <div className="flex items-center gap-2 truncate">
+                      <Tag className="h-3.5 w-3.5 shrink-0 text-[#536c2c]" />
+                      <span className="font-mono font-bold text-[#121312]">
+                        {appliedCoupon.code}
+                      </span>
+                      <span className="truncate font-semibold text-[#536c2c]">
+                        (-{appliedCoupon.discountPercent}%)
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleRemoveCoupon}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold text-stone-600 transition hover:bg-white"
+                    >
+                      <X className="h-3 w-3" /> Remove
+                    </button>
+                  </div>
+                ) : (
+                  <div>
+                    <div className="flex h-11 items-center rounded-xl border border-stone-300 bg-white p-1 transition focus-within:border-[#7c9a4d] focus-within:ring-2 focus-within:ring-[#7c9a4d]/15">
+                      <Tag className="ml-2.5 h-3.5 w-3.5 shrink-0 text-stone-400" />
+                      <input
+                        type="text"
+                        autoComplete="off"
+                        value={couponInput}
+                        onChange={(e) => {
+                          setCouponInput(e.target.value.toUpperCase());
+                          if (couponError) setCouponError(null);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            void handleApplyCoupon();
+                          }
+                        }}
+                        placeholder="Promo code"
+                        className="w-full bg-transparent px-2.5 font-mono text-xs uppercase text-[#121312] outline-none"
+                      />
+                      <button
+                        type="button"
+                        disabled={couponBusy}
+                        onClick={handleApplyCoupon}
+                        className="h-8 shrink-0 rounded-lg bg-stone-900 px-3 text-xs font-semibold text-white transition hover:bg-stone-800 disabled:opacity-60"
+                      >
+                        {couponBusy ? "..." : "Apply"}
+                      </button>
+                    </div>
+                    {couponError && (
+                      <p className="mt-1 text-[11px] font-medium text-rose-600">
+                        {couponError}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="sm:col-span-6">
+                <div className="mb-1.5 flex items-center justify-between text-xs">
+                  <span className="font-semibold text-stone-600">
+                    Total Payable ({safeHotels} hotel
+                    {safeHotels > 1 ? "s" : ""})
+                  </span>
+                  <div className="flex items-baseline gap-1.5">
+                    {appliedCoupon && (
+                      <span className="font-mono text-[11px] text-stone-400 line-through">
+                        {formatINR(originalInr)}
+                      </span>
+                    )}
+                    <span className="font-mono text-sm font-bold text-[#121312]">
+                      {formatINR(finalInr)}
+                    </span>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#121312] px-5 text-sm font-semibold text-white shadow-sm transition hover:-translate-y-0.5 hover:bg-stone-800 disabled:opacity-60"
+                >
+                  {loading ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Creating Account...
+                    </>
+                  ) : BYPASS_RAZORPAY_CHECKOUT || finalInr <= 0 ? (
+                    <>
+                      <span>Create Account &amp; Continue</span>
+                      <ArrowRight className="h-4 w-4" />
+                    </>
+                  ) : (
+                    <>
+                      <CreditCard className="h-4 w-4 text-[#a8c673]" />
+                      <span>Continue to Razorpay</span>
+                      <ArrowRight className="h-4 w-4" />
+                    </>
+                  )}
+                </button>
               </div>
             </div>
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#121312] px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-stone-800 disabled:opacity-60"
-            >
-              {loading ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Creating Account...
-                </>
-              ) : (
-                <>
-                  <CreditCard className="h-4 w-4 text-[#a8c673]" />
-                  Continue to Razorpay ({formatINR(totalPayableInr)})
-                  <ArrowRight className="h-4 w-4" />
-                </>
-              )}
-            </button>
           </form>
 
-          <p className="mt-5 text-center text-xs text-[#5a5f58]">
-            Already have an account?{" "}
-            <Link
-              href="/login"
-              className="font-semibold text-[#648237] hover:underline"
-            >
-              Log in
-            </Link>
-          </p>
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-stone-100 pt-4 text-xs text-[#5a5f58]">
+            <span>
+              {BYPASS_RAZORPAY_CHECKOUT || finalInr <= 0
+                ? "Instant activation while Razorpay verification is in progress."
+                : "Next step: complete secure Razorpay checkout."}
+            </span>
+            <span>
+              Already have an account?{" "}
+              <Link
+                href="/login"
+                className="font-semibold text-[#648237] hover:underline"
+              >
+                Log in
+              </Link>
+            </span>
+          </div>
         </div>
-      </div>
+      </main>
     </div>
   );
 }

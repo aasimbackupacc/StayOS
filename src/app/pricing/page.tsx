@@ -1,7 +1,12 @@
 import { LandingNavbar } from "@/components/LandingNavbar";
 import { PricingCalculator } from "@/components/PricingCalculator";
 import { getSessionContext } from "@/lib/auth";
-import { getPlanById, normalizeHotelCount } from "@/lib/plans";
+import { validateCouponCode } from "@/lib/coupons";
+import {
+  BYPASS_RAZORPAY_CHECKOUT,
+  getPlanById,
+  normalizeHotelCount,
+} from "@/lib/plans";
 import { prisma } from "@/lib/prisma";
 
 export const instant = false;
@@ -12,6 +17,7 @@ export default async function PricingPage({
   searchParams: Promise<{
     plan?: string;
     hotels?: string;
+    coupon?: string;
     checkout?: string;
     payment_required?: string;
   }>;
@@ -19,12 +25,12 @@ export default async function PricingPage({
   const params = await searchParams;
   const ctx = await getSessionContext();
 
-  const currentOrg = ctx
+  const orgRow = ctx
     ? await prisma.organization.findUnique({
         where: { id: ctx.organizationId },
         select: {
           name: true,
-          planCode: true,
+          razorpaySubscriptionId: true,
           subscriptionStatus: true,
           maxHotels: true,
           maxLogins: true,
@@ -32,9 +38,20 @@ export default async function PricingPage({
       })
     : null;
 
+  const orgPlan = getPlanById(orgRow?.razorpaySubscriptionId);
   const requestedPlan = getPlanById(params.plan);
-  const orgPlan = getPlanById(currentOrg?.planCode);
   const initialPlanId = requestedPlan?.id ?? orgPlan?.id ?? null;
+  const initialCoupon = validateCouponCode(params.coupon);
+
+  const currentOrg = orgRow
+    ? {
+        name: orgRow.name,
+        planCode: orgPlan?.id ?? null,
+        subscriptionStatus: orgRow.subscriptionStatus,
+        maxHotels: orgRow.maxHotels,
+        maxLogins: orgRow.maxLogins,
+      }
+    : null;
 
   const initialHotelCount = normalizeHotelCount(
     params.hotels ??
@@ -43,11 +60,12 @@ export default async function PricingPage({
         : 1)
   );
 
-  const autoCheckout = params.checkout === "1";
+  const autoCheckout = !BYPASS_RAZORPAY_CHECKOUT && params.checkout === "1";
   const paymentRequired =
-    params.payment_required === "1" ||
-    currentOrg?.subscriptionStatus === "PAST_DUE" ||
-    currentOrg?.subscriptionStatus === "CANCELLED";
+    !BYPASS_RAZORPAY_CHECKOUT &&
+    (params.payment_required === "1" ||
+      currentOrg?.subscriptionStatus === "PAST_DUE" ||
+      currentOrg?.subscriptionStatus === "CANCELLED");
 
   return (
     <div className="flex min-h-screen flex-col bg-[#fafaf8] text-[#121312]">
@@ -65,9 +83,9 @@ export default async function PricingPage({
             for your hotels
           </h1>
           <p className="mt-4 text-base text-[#5a5f58]">
-            Every plan sells strictly 1 login per hotel. Pick your plan tier
-            and select how many hotels you operate to activate instantly via
-            Razorpay Checkout.
+            {BYPASS_RAZORPAY_CHECKOUT
+              ? "Every plan includes 1 login per hotel. Select your plan and hotel count to create your account right away."
+              : "Every plan sells strictly 1 login per hotel. Pick your plan tier and select how many hotels you operate to activate instantly via Razorpay Checkout."}
           </p>
         </div>
 
@@ -75,8 +93,10 @@ export default async function PricingPage({
           <PricingCalculator
             initialPlanId={initialPlanId}
             initialHotelCount={initialHotelCount}
+            initialCoupon={initialCoupon}
             autoCheckout={autoCheckout}
             paymentRequired={paymentRequired}
+            bypassRazorpay={BYPASS_RAZORPAY_CHECKOUT}
             currentOrg={currentOrg}
           />
         </div>

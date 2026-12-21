@@ -7,6 +7,7 @@ import {
 } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { publishOrgEvent } from "@/lib/realtime";
+import { recordFrontDeskActivity } from "@/lib/activity-logs";
 
 const statusSchema = z.object({
   status: z.enum(["AVAILABLE", "CLEANING", "MAINTENANCE"]),
@@ -48,6 +49,18 @@ export async function PATCH(
     const updated = await prisma.room.update({
       where: { id: room.id },
       data: { status: parsed.data.status },
+    });
+
+    await recordFrontDeskActivity({
+      organizationId: ctx.organizationId,
+      hotelId: room.hotelId,
+      actionType: "ROOM_STATUS",
+      actionLabel: "Room Status Changed",
+      details: `Room #${room.roomNumber} set to ${parsed.data.status}`,
+      roomNumber: room.roomNumber,
+      performedById: ctx.userId,
+      performedByName: ctx.name,
+      performedByRole: ctx.role,
     });
 
     publishOrgEvent(ctx.organizationId, room.hotelId, "room:updated");

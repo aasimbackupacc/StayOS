@@ -8,6 +8,9 @@ import {
 } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { publishOrgEvent } from "@/lib/realtime";
+import { resolveOrCreateManualRoom } from "@/lib/room-resolver";
+import { recordCheckInStaff } from "@/lib/booking-staff-audit";
+import { recordFrontDeskActivity } from "@/lib/activity-logs";
 
 const checkInSchema = z.object({
   hotelId: z.string().min(1),
@@ -49,12 +52,13 @@ const checkInSchema = z.object({
 const assignDeskSchema = z.object({
   bookingId: z.string().min(1),
   roomId: z.string().min(1).optional(),
+  roomNumber: z.string().trim().min(1).max(16).optional(),
   bookingType: z.enum(["WALK_IN", "ADVANCE"]).optional(),
   leadSource: z.string().min(1).optional(),
   checkInTime: z.string().optional(),
   checkOutTime: z.string().optional(),
-  nightlyRate: z.number().positive().optional(),
-  advancePaid: z.number().min(0).optional(),
+  nightlyRate: z.coerce.number().positive("Nightly rate must be greater than ₹0").optional(),
+  advancePaid: z.coerce.number().min(0).optional(),
   notes: z.string().optional(),
 });
 
@@ -163,6 +167,51 @@ export async function POST(req: Request) {
       return booking;
     });
 
+    if (result.status === "CHECKED_IN") {
+      await recordCheckInStaff(result.id, ctx.name);
+      await recordFrontDeskActivity({
+        organizationId: ctx.organizationId,
+        hotelId: result.hotelId,
+        bookingId: result.id,
+        actionType: "CHECK_IN",
+        actionLabel: "Guest Checked In",
+        details: `${result.leadSource} • Tariff ₹${Number(result.nightlyRate).toFixed(0)}`,
+        roomNumber: result.room?.roomNumber ?? null,
+        guestName: result.guest.fullName,
+        performedById: ctx.userId,
+        performedByName: ctx.name,
+        performedByRole: ctx.role,
+      });
+    } else if (result.status === "PENDING_ASSIGNMENT") {
+      await recordFrontDeskActivity({
+        organizationId: ctx.organizationId,
+        hotelId: result.hotelId,
+        bookingId: result.id,
+        actionType: "PENDING_CHECKIN",
+        actionLabel: "Tablet Check-In Submitted",
+        details: `Pending room assignment • ${result.bookingCode}`,
+        roomNumber: null,
+        guestName: result.guest.fullName,
+        performedById: ctx.userId,
+        performedByName: ctx.name,
+        performedByRole: ctx.role,
+      });
+    } else if (result.status === "RESERVED") {
+      await recordFrontDeskActivity({
+        organizationId: ctx.organizationId,
+        hotelId: result.hotelId,
+        bookingId: result.id,
+        actionType: "RESERVATION",
+        actionLabel: "Advance Reservation Created",
+        details: `${result.leadSource} • Tariff ₹${Number(result.nightlyRate).toFixed(0)}`,
+        roomNumber: result.room?.roomNumber ?? null,
+        guestName: result.guest.fullName,
+        performedById: ctx.userId,
+        performedByName: ctx.name,
+        performedByRole: ctx.role,
+      });
+    }
+
     publishOrgEvent(
       ctx.organizationId,
       data.hotelId,
@@ -220,37 +269,27 @@ export async function PATCH(req: Request) {
         return tx.booking.update({
           where: { id: existing.id },
           data: { status: "CHECKED_IN", checkedInAt: new Date() },
+          include: { guest: true, room: true },
         });
       }
 
-      // PENDING_ASSIGNMENT -> Front desk assigns room and completes office details
-      if (!data.roomId) {
+      // PENDING_ASSIGNMENT -> Front desk manually assigns room number & nightly rate
+      if (!data.roomId && !data.roomNumber) {
         throw new Error("ROOM_REQUIRED");
       }
-
-      const targetRoom = await tx.room.findFirst({
-        where: {
-          id: data.roomId,
-          hotelId: existing.hotelId,
-          hotel: { organizationId: ctx.organizationId },
-        },
-      });
-
-      if (!targetRoom) throw new Error("ROOM_NOT_FOUND");
 
       const nextType = data.bookingType || "WALK_IN";
       const isImmediateCheckIn = nextType === "WALK_IN";
 
-      if (isImmediateCheckIn && targetRoom.status !== "AVAILABLE") {
-        throw new Error("ROOM_NOT_AVAILABLE");
-      }
-
-      if (isImmediateCheckIn) {
-        await tx.room.update({
-          where: { id: targetRoom.id },
-          data: { status: "OCCUPIED" },
-        });
-      }
+      const targetRoom = await resolveOrCreateManualRoom(tx, {
+        hotelId: existing.hotelId,
+        organizationId: ctx.organizationId,
+        roomId: data.roomId,
+        roomNumber: data.roomNumber,
+        nightlyRate: data.nightlyRate,
+        requireAvailable: isImmediateCheckIn,
+        occupyImmediately: isImmediateCheckIn,
+      });
 
       return tx.booking.update({
         where: { id: existing.id },
@@ -266,8 +305,40 @@ export async function PATCH(req: Request) {
           status: isImmediateCheckIn ? "CHECKED_IN" : "RESERVED",
           checkedInAt: isImmediateCheckIn ? new Date() : null,
         },
+        include: { guest: true, room: true },
       });
     });
+
+    if (booking.status === "CHECKED_IN") {
+      await recordCheckInStaff(booking.id, ctx.name);
+      await recordFrontDeskActivity({
+        organizationId: ctx.organizationId,
+        hotelId: booking.hotelId,
+        bookingId: booking.id,
+        actionType: "CHECK_IN",
+        actionLabel: "Assigned & Checked In",
+        details: `${booking.leadSource} • Tariff ₹${Number(booking.nightlyRate).toFixed(0)}`,
+        roomNumber: booking.room?.roomNumber ?? null,
+        guestName: booking.guest.fullName,
+        performedById: ctx.userId,
+        performedByName: ctx.name,
+        performedByRole: ctx.role,
+      });
+    } else if (booking.status === "RESERVED") {
+      await recordFrontDeskActivity({
+        organizationId: ctx.organizationId,
+        hotelId: booking.hotelId,
+        bookingId: booking.id,
+        actionType: "RESERVATION",
+        actionLabel: "Room Assigned (Reserved)",
+        details: `${booking.leadSource} • Tariff ₹${Number(booking.nightlyRate).toFixed(0)}`,
+        roomNumber: booking.room?.roomNumber ?? null,
+        guestName: booking.guest.fullName,
+        performedById: ctx.userId,
+        performedByName: ctx.name,
+        performedByRole: ctx.role,
+      });
+    }
 
     publishOrgEvent(ctx.organizationId, booking.hotelId, "booking:updated");
 
@@ -275,7 +346,7 @@ export async function PATCH(req: Request) {
   } catch (err) {
     if (err instanceof Error && err.message === "ROOM_REQUIRED") {
       return NextResponse.json(
-        { error: "Please select a room to assign" },
+        { error: "Please enter a room number to assign" },
         { status: 400 }
       );
     }

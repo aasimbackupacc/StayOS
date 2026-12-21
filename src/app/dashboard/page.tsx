@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { redirect } from "next/navigation";
 import { getScopedHotelFilter, getSessionContext } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { FrontDeskClient } from "@/components/FrontDeskClient";
@@ -13,7 +14,11 @@ export default async function DashboardPage({
   const ctx = await getSessionContext();
   if (!ctx) return null;
 
-  const isAdmin = ctx.role === "ORG_ADMIN";
+  if (ctx.role === "ORG_ADMIN") {
+    redirect("/dashboard/reports");
+  }
+
+  const isAdmin = false;
 
   // Non-admin logins without a hotel assignment must never fall back to org-wide data.
   if (!isAdmin && !ctx.hotelId) {

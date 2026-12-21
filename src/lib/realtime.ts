@@ -9,6 +9,8 @@ export type SyncEventPayload = {
     | "room:updated"
     | "room:created"
     | "hotel:created"
+    | "hotel:updated"
+    | "hotel:deleted"
     | "team:updated";
   organizationId: string;
   hotelId: string | null;

@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { getSessionContext } from "@/lib/auth";
+import { getFrontDeskPins } from "@/lib/front-desk-pin";
 import { prisma } from "@/lib/prisma";
 import { TeamClient } from "@/components/TeamClient";
 
@@ -19,9 +20,17 @@ export default async function TeamPage() {
       select: { maxLogins: true, maxHotels: true, subscriptionStatus: true },
     }),
     prisma.organizationMember.findMany({
-      where: { organizationId: ctx.organizationId },
+      where: { organizationId: ctx.organizationId, role: "FRONT_DESK" },
       include: {
-        user: { select: { id: true, name: true, email: true, isActive: true } },
+        user: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            phone: true,
+            isActive: true,
+          },
+        },
         hotel: { select: { id: true, name: true, code: true } },
       },
       orderBy: { createdAt: "asc" },
@@ -33,10 +42,18 @@ export default async function TeamPage() {
     }),
   ]);
 
+  const pins = await getFrontDeskPins(members.map((m) => m.user.id));
+  const membersWithPins = members.map((m) => ({
+    ...m,
+    user: {
+      ...m.user,
+      pin: pins[m.user.id] ?? null,
+    },
+  }));
+
   return (
     <TeamClient
-      currentUserId={ctx.userId}
-      initialMembers={members}
+      initialMembers={membersWithPins}
       initialHotels={hotels}
       initialOrg={org}
     />
