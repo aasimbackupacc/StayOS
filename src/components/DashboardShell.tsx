@@ -22,6 +22,12 @@ import {
 } from "lucide-react";
 import { Suspense, useState } from "react";
 import { useIsCheckInPinned } from "@/lib/kiosk-pin";
+import {
+  AdminNotificationHeaderBell,
+  AdminNotificationOverlays,
+  AdminNotificationSidebarButton,
+  AdminNotificationsProvider,
+} from "@/components/AdminLogNotifications";
 
 type NavItem = {
   href: string;
@@ -49,7 +55,7 @@ const FRONT_DESK_ITEMS: NavItem[] = [
     icon: LogOut,
   },
   {
-    href: "/dashboard?tab=billing",
+    href: "/dashboard/billing",
     label: "Billing & Invoices",
     icon: Receipt,
   },
@@ -62,6 +68,7 @@ function getNavSections(role: MemberRole): NavSection[] {
         title: "Admin Console",
         items: [
           { href: "/dashboard/reports", label: "Admin Reports", icon: BarChart3 },
+          { href: "/dashboard/billing", label: "Billing & Invoices", icon: Receipt },
           { href: "/dashboard/logs", label: "Active Logs", icon: Activity },
           { href: "/dashboard/hotels", label: "Manage Hotels", icon: Building2 },
           { href: "/dashboard/rooms", label: "Manage Rooms", icon: BedDouble },
@@ -112,9 +119,6 @@ function isNavItemActive(
   if (href === "/dashboard?tab=checkouts") {
     return pathname === "/dashboard" && tab === "checkouts";
   }
-  if (href === "/dashboard?tab=billing") {
-    return pathname === "/dashboard" && tab === "billing";
-  }
   return pathname.startsWith(href);
 }
 
@@ -130,7 +134,7 @@ function SidebarNav({
   const tab = searchParams.get("tab");
 
   return (
-    <nav className="mt-7 space-y-6">
+    <nav className="mt-5 space-y-6">
       {sections.map((section) => (
         <div key={section.title}>
           <p className="mb-2 px-3 text-[10px] font-bold uppercase tracking-widest text-stone-500">
@@ -251,7 +255,13 @@ export function DashboardShell({
           </div>
         </Link>
 
-        <Suspense fallback={<div className="mt-7 space-y-2 px-3" />}>
+        {isAdmin && (
+          <AdminNotificationSidebarButton
+            onBeforeOpen={() => setSidebarOpen(false)}
+          />
+        )}
+
+        <Suspense fallback={<div className="mt-5 space-y-2 px-3" />}>
           <SidebarNav
             sections={sections}
             onNavigate={() => setSidebarOpen(false)}
@@ -289,10 +299,12 @@ export function DashboardShell({
     );
   }
 
-  return (
+  const shell = (
     <div className="flex min-h-screen bg-[#fafaf8]">
       {/* Desktop Sidebar */}
-      <aside className="hidden w-64 shrink-0 lg:block">{navContent}</aside>
+      <aside className="hidden w-64 shrink-0 lg:sticky lg:top-0 lg:block lg:h-screen lg:overflow-y-auto">
+        {navContent}
+      </aside>
 
       {/* Mobile Sidebar */}
       {sidebarOpen && (
@@ -344,13 +356,27 @@ export function DashboardShell({
             </span>
           </Link>
 
-          <div className="w-9" />
+          {isAdmin ? <AdminNotificationHeaderBell /> : <div className="w-9" />}
         </header>
 
         <main className="min-w-0 flex-1 p-3.5 pb-20 sm:p-6 lg:p-8">
           {children}
         </main>
       </div>
+
+      {isAdmin && <AdminNotificationOverlays />}
     </div>
   );
+
+  if (isAdmin) {
+    return (
+      <AdminNotificationsProvider
+        adminKey={user.email || user.organizationName}
+      >
+        {shell}
+      </AdminNotificationsProvider>
+    );
+  }
+
+  return shell;
 }

@@ -9,13 +9,18 @@ export const instant = false;
 export default async function DashboardPage({
   searchParams,
 }: {
-  searchParams: Promise<{ hotelId?: string }>;
+  searchParams: Promise<{ hotelId?: string; tab?: string }>;
 }) {
   const ctx = await getSessionContext();
   if (!ctx) return null;
 
   if (ctx.role === "ORG_ADMIN") {
     redirect("/dashboard/reports");
+  }
+
+  const params = await searchParams;
+  if (params.tab === "billing") {
+    redirect("/dashboard/billing");
   }
 
   const isAdmin = false;
@@ -39,12 +44,14 @@ export default async function DashboardPage({
     );
   }
 
-  const params = await searchParams;
   const hotelWhere = getScopedHotelFilter(ctx);
 
   const hotels = await prisma.hotel.findMany({
     where: hotelWhere,
     include: {
+      organization: {
+        select: { name: true, gstin: true },
+      },
       rooms: {
         orderBy: { roomNumber: "asc" },
         include: {
@@ -86,8 +93,12 @@ export default async function DashboardPage({
   const serialized = hotels.map((h) => ({
     id: h.id,
     name: h.name,
+    organizationName: h.organization.name,
     code: h.code,
     city: h.city,
+    phone: h.phone ?? null,
+    gstin: h.gstin || h.organization.gstin || null,
+    logoDataUrl: h.address?.startsWith("data:image/") ? h.address : null,
     gstRate: Number(h.gstRate),
     rooms: h.rooms.map((r) => {
       const active = r.bookings[0];

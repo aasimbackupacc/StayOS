@@ -9,16 +9,12 @@ import {
   BedDouble,
   Building2,
   Check,
-  CheckCircle2,
   KeyRound,
   Loader2,
   LogIn,
   LogOut,
   Pencil,
   Plus,
-  Receipt,
-  Search,
-  Sparkles,
   Trash2,
   UserCheck,
   X,
@@ -26,11 +22,14 @@ import {
 import {
   calculateNights,
   formatDateShort,
-  formatDateTime,
   formatINR,
 } from "@/lib/utils";
 import { useRealtimeSync } from "@/lib/use-realtime-sync";
 import { CustomSelect } from "@/components/CustomSelect";
+import {
+  type TaxInvoiceData,
+  TaxInvoiceModal,
+} from "@/components/TaxInvoiceModal";
 
 type ExtraChargeItem = {
   id: string;
@@ -89,8 +88,12 @@ type InvoiceItem = {
 type HotelItem = {
   id: string;
   name: string;
+  organizationName?: string;
   code: string;
   city: string;
+  phone?: string | null;
+  gstin?: string | null;
+  logoDataUrl?: string | null;
   gstRate: number;
   rooms: RoomItem[];
   pendingCount: number;
@@ -123,20 +126,10 @@ export function FrontDeskClient({
   const [statusFilter, setStatusFilter] = useState<
     "ALL" | "AVAILABLE" | "OCCUPIED" | "CLEANING"
   >("ALL");
-  const [billingSearch, setBillingSearch] = useState("");
   const [activeStayRoom, setActiveStayRoom] = useState<RoomItem | null>(null);
-  const [invoiceReceipt, setInvoiceReceipt] = useState<{
-    invoiceNumber: string;
-    guestName?: string;
-    roomNumber?: string;
-    roomSubtotal: number;
-    extrasSubtotal: number;
-    discount: number;
-    cgstAmount: number;
-    sgstAmount: number;
-    totalAmount: number;
-    paymentMode: string;
-  } | null>(null);
+  const [invoiceReceipt, setInvoiceReceipt] = useState<TaxInvoiceData | null>(
+    null
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -173,12 +166,8 @@ export function FrontDeskClient({
   });
 
   const paramTab = searchParams.get("tab");
-  const activeTab: "board" | "checkouts" | "billing" =
-    paramTab === "checkouts"
-      ? "checkouts"
-      : paramTab === "billing"
-        ? "billing"
-        : "board";
+  const activeTab: "board" | "checkouts" =
+    paramTab === "checkouts" ? "checkouts" : "board";
 
   const hotel = useMemo(
     () =>
@@ -205,19 +194,6 @@ export function FrontDeskClient({
     if (statusFilter === "ALL") return hotel.rooms;
     return hotel.rooms.filter((r) => r.status === statusFilter);
   }, [hotel, statusFilter]);
-
-  const filteredInvoices = useMemo(() => {
-    if (!hotel) return [];
-    const q = billingSearch.trim().toLowerCase();
-    if (!q) return hotel.invoices;
-    return hotel.invoices.filter(
-      (inv) =>
-        inv.invoiceNumber.toLowerCase().includes(q) ||
-        inv.guestName.toLowerCase().includes(q) ||
-        inv.guestPhone.includes(q) ||
-        inv.roomNumber.toLowerCase().includes(q)
-    );
-  }, [hotel, billingSearch]);
 
   const activePreview = useMemo(() => {
     if (!hotel || !activeStayRoom?.activeBooking) return null;
@@ -302,7 +278,7 @@ export function FrontDeskClient({
     0
   );
 
-  function setTab(tab: "board" | "checkouts" | "billing") {
+  function setTab(tab: "board" | "checkouts") {
     if (tab === "board") {
       router.replace("/dashboard", { scroll: false });
     } else {
@@ -525,14 +501,16 @@ export function FrontDeskClient({
   }
 
   async function completeCheckout() {
-    if (!activeStayRoom?.activeBooking) return;
+    if (!activeStayRoom?.activeBooking || !hotel) return;
     setBusy(true);
     setError(null);
     try {
-      const guestName = activeStayRoom.activeBooking.guest.fullName;
+      const bookingSnap = activeStayRoom.activeBooking;
+      const guestName = bookingSnap.guest.fullName;
       const roomNumber = activeStayRoom.roomNumber;
+      const roomType = activeStayRoom.roomType;
       const res = await fetch(
-        `/api/bookings/${activeStayRoom.activeBooking.id}/checkout`,
+        `/api/bookings/${bookingSnap.id}/checkout`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -552,10 +530,28 @@ export function FrontDeskClient({
       setActiveStayRoom(null);
       setInvoiceReceipt({
         invoiceNumber: data.invoice.invoiceNumber,
-        guestName,
+        organizationName: hotel.organizationName ?? null,
+        hotelName: hotel.name,
+        hotelLogoUrl: hotel.logoDataUrl ?? null,
+        hotelCity: hotel.city !== "-" ? hotel.city : null,
+        hotelPhone: hotel.phone ?? null,
+        hotelGstin: hotel.gstin ?? null,
+        bookingCode: bookingSnap.bookingCode,
         roomNumber,
+        roomType,
+        guestName,
+        guestPhone: bookingSnap.guest.phone,
+        guestSignatureDataUrl: bookingSnap.guest.signatureDataUrl ?? null,
+        checkInExpected: bookingSnap.checkedInAt || bookingSnap.checkInExpected,
+        checkOutExpected: new Date().toISOString(),
+        nights: data.nights ?? null,
+        nightlyRate: bookingSnap.nightlyRate,
+        adults: bookingSnap.adults,
+        children: bookingSnap.children,
+        issuedAt: data.invoice.issuedAt ?? new Date().toISOString(),
         roomSubtotal: Number(data.invoice.roomSubtotal),
         extrasSubtotal: Number(data.invoice.extrasSubtotal),
+        extraCharges: bookingSnap.extraCharges,
         discount: Number(data.invoice.discount),
         cgstAmount: Number(data.invoice.cgstAmount),
         sgstAmount: Number(data.invoice.sgstAmount),
@@ -624,7 +620,6 @@ export function FrontDeskClient({
                 setSelectedHotelId(nextId);
                 setActiveStayRoom(null);
                 setInvoiceReceipt(null);
-                setBillingSearch("");
                 setStatusFilter("ALL");
                 setError(null);
               }}
@@ -677,17 +672,20 @@ export function FrontDeskClient({
             {cleaningCount}
           </p>
         </div>
-        <div className="rounded-2xl border border-stone-200 bg-white p-3.5 shadow-xs sm:p-4">
+        <Link
+          href="/dashboard/billing"
+          className="block rounded-2xl border border-stone-200 bg-white p-3.5 shadow-xs transition hover:border-[#7c9a4d] sm:p-4"
+        >
           <p className="truncate text-xs font-medium text-stone-500">
             Billed ({hotel.invoices.length} Invoices)
           </p>
           <p className="mt-1 truncate font-mono text-lg font-bold text-[#121312] sm:text-2xl">
             {formatINR(totalBilledToday)}
           </p>
-        </div>
+        </Link>
       </div>
 
-      {/* 3-Tab Front Desk Navigation */}
+      {/* 2-Tab Front Desk Navigation */}
       <div className="flex w-full gap-1 overflow-x-auto rounded-xl border border-stone-200 bg-white p-1 shadow-xs sm:inline-flex sm:w-auto">
         <button
           type="button"
@@ -712,18 +710,6 @@ export function FrontDeskClient({
         >
           <LogOut className="h-4 w-4" />
           Active Stays &amp; Check-Out ({occupiedCount})
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab("billing")}
-          className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold transition ${
-            activeTab === "billing"
-              ? "bg-[#121312] text-white"
-              : "text-[#5a5f58] hover:text-[#121312]"
-          }`}
-        >
-          <Receipt className="h-4 w-4" />
-          Billing &amp; Invoices ({hotel.invoices.length})
         </button>
       </div>
 
@@ -1067,95 +1053,6 @@ export function FrontDeskClient({
                       </tr>
                     );
                   })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* TAB 3: BILLING & INVOICES */}
-      {activeTab === "billing" && (
-        <div className="rounded-2xl border border-stone-200 bg-white shadow-xs">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-200 px-5 py-4">
-            <h2 className="text-sm font-bold text-[#121312]">
-              Generated GST Bills &amp; Invoices ({filteredInvoices.length})
-            </h2>
-            <div className="relative w-full sm:w-64">
-              <Search className="absolute top-2.5 left-3 h-3.5 w-3.5 text-stone-400" />
-              <input
-                value={billingSearch}
-                onChange={(e) => setBillingSearch(e.target.value)}
-                placeholder="Search invoice, guest, room..."
-                className="w-full rounded-lg border border-stone-300 py-1.5 pr-3 pl-8 text-xs outline-none focus:border-[#7c9a4d]"
-              />
-            </div>
-          </div>
-
-          {filteredInvoices.length === 0 ? (
-            <p className="p-10 text-center text-xs text-stone-500">
-              No invoices found. Complete a guest check-out to generate a GST
-              invoice.
-            </p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-[#fafaf8] text-[11px] font-semibold uppercase text-stone-500">
-                  <tr>
-                    <th className="px-5 py-3">Invoice #</th>
-                    <th className="px-4 py-3">Guest</th>
-                    <th className="px-4 py-3">Room</th>
-                    <th className="px-4 py-3">Room + Extras</th>
-                    <th className="px-4 py-3">GST (CGST+SGST)</th>
-                    <th className="px-4 py-3">Mode</th>
-                    <th className="px-4 py-3">Issued</th>
-                    <th className="px-4 py-3 text-right">Total</th>
-                    <th className="px-5 py-3 text-right">Bill</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-stone-100">
-                  {filteredInvoices.map((inv) => (
-                    <tr key={inv.id} className="hover:bg-[#fafaf8]/80">
-                      <td className="px-5 py-3 font-mono font-semibold text-[#536c2c]">
-                        {inv.invoiceNumber}
-                      </td>
-                      <td className="px-4 py-3">
-                        <p className="font-semibold text-[#121312]">
-                          {inv.guestName}
-                        </p>
-                        <p className="text-[11px] text-stone-500">
-                          {inv.guestPhone}
-                        </p>
-                      </td>
-                      <td className="px-4 py-3 font-mono">#{inv.roomNumber}</td>
-                      <td className="px-4 py-3 font-mono text-[#5a5f58]">
-                        {formatINR(inv.roomSubtotal + inv.extrasSubtotal)}
-                      </td>
-                      <td className="px-4 py-3 font-mono text-[#5a5f58]">
-                        {formatINR(inv.cgstAmount + inv.sgstAmount)}
-                      </td>
-                      <td className="px-4 py-3">
-                        <span className="rounded-md bg-stone-100 px-2 py-0.5 text-[10px] font-bold text-stone-700">
-                          {inv.paymentMode}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-stone-500">
-                        {formatDateTime(inv.issuedAt)}
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono font-bold text-[#121312]">
-                        {formatINR(inv.totalAmount)}
-                      </td>
-                      <td className="px-5 py-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => setInvoiceReceipt(inv)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-stone-300 px-2.5 py-1 text-[11px] font-semibold text-stone-700 hover:bg-stone-100"
-                        >
-                          <Receipt className="h-3 w-3" /> View / Print
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
                 </tbody>
               </table>
             </div>
@@ -1630,79 +1527,10 @@ export function FrontDeskClient({
 
       {/* Printable GST Invoice Confirmation Modal */}
       {invoiceReceipt && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-4">
-          <div className="max-h-[92svh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-4 shadow-2xl sm:p-6">
-            <div className="text-center">
-              <CheckCircle2 className="mx-auto h-10 w-10 text-[#648237]" />
-              <h3 className="mt-2 text-lg font-bold text-[#121312]">
-                {hotel.name} — Tax Invoice
-              </h3>
-              <p className="font-mono text-xs text-stone-500">
-                Invoice #{invoiceReceipt.invoiceNumber}
-                {invoiceReceipt.roomNumber
-                  ? ` • Room #${invoiceReceipt.roomNumber}`
-                  : ""}
-              </p>
-              {invoiceReceipt.guestName && (
-                <p className="mt-1 text-xs font-semibold text-stone-700">
-                  Guest: {invoiceReceipt.guestName}
-                </p>
-              )}
-            </div>
-            <div className="mt-5 space-y-2 rounded-xl bg-[#fafaf8] p-4 text-xs">
-              <div className="flex justify-between">
-                <span>Room Subtotal</span>
-                <span className="font-mono">
-                  {formatINR(invoiceReceipt.roomSubtotal)}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span>Extras</span>
-                <span className="font-mono">
-                  {formatINR(invoiceReceipt.extrasSubtotal)}
-                </span>
-              </div>
-              {invoiceReceipt.discount > 0 && (
-                <div className="flex justify-between text-[#536c2c]">
-                  <span>Discount</span>
-                  <span className="font-mono">
-                    -{formatINR(invoiceReceipt.discount)}
-                  </span>
-                </div>
-              )}
-              <div className="flex justify-between">
-                <span>CGST + SGST</span>
-                <span className="font-mono">
-                  {formatINR(
-                    invoiceReceipt.cgstAmount + invoiceReceipt.sgstAmount
-                  )}
-                </span>
-              </div>
-              <div className="flex justify-between border-t border-stone-200 pt-2 text-sm font-bold text-[#121312]">
-                <span>Total Paid ({invoiceReceipt.paymentMode})</span>
-                <span className="font-mono text-[#536c2c]">
-                  {formatINR(invoiceReceipt.totalAmount)}
-                </span>
-              </div>
-            </div>
-            <div className="mt-5 flex gap-3">
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-stone-300 py-2.5 text-xs font-bold text-stone-700 hover:bg-[#fafaf8]"
-              >
-                <Receipt className="h-4 w-4" /> Print Invoice
-              </button>
-              <button
-                type="button"
-                onClick={() => setInvoiceReceipt(null)}
-                className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#7c9a4d] py-2.5 text-xs font-bold text-white hover:bg-[#648237]"
-              >
-                <Sparkles className="h-4 w-4" /> Done
-              </button>
-            </div>
-          </div>
-        </div>
+        <TaxInvoiceModal
+          invoice={invoiceReceipt}
+          onClose={() => setInvoiceReceipt(null)}
+        />
       )}
     </div>
   );

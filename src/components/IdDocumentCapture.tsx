@@ -225,9 +225,18 @@ export function IdDocumentCapture({
         </div>
       ) : (
         <div className="grid gap-2.5 sm:grid-cols-2">
-          <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-stone-300 bg-[#fafaf8] px-4 py-3 text-xs font-semibold text-stone-700 transition hover:border-[#7c9a4d] hover:bg-[#f2f6ea]/40 hover:text-[#536c2c]">
-            <Upload className="h-4 w-4" />
-            <span>Attach File (JPG, PNG, PDF)</span>
+          <label className="group flex cursor-pointer items-center gap-3 rounded-2xl border border-dashed border-stone-300 bg-[#fafaf8] px-4 py-3.5 text-left transition hover:border-[#7c9a4d] hover:bg-[#f2f6ea]/50">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-stone-600 shadow-2xs ring-1 ring-stone-200 transition group-hover:text-[#536c2c] group-hover:ring-[#cde0ad]">
+              <Upload className="h-4 w-4" />
+            </span>
+            <span className="min-w-0">
+              <span className="block text-xs font-bold text-[#121312] group-hover:text-[#536c2c]">
+                Upload ID File
+              </span>
+              <span className="block text-[11px] text-stone-500">
+                JPG, PNG or PDF (max 4 MB)
+              </span>
+            </span>
             <input
               type="file"
               accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"
@@ -239,10 +248,19 @@ export function IdDocumentCapture({
           <button
             type="button"
             onClick={() => openCamera()}
-            className="flex items-center justify-center gap-2 rounded-xl border border-[#cde0ad] bg-[#f2f6ea]/60 px-4 py-3 text-xs font-bold text-[#536c2c] transition hover:border-[#7c9a4d] hover:bg-[#e5efd4]/70"
+            className="group flex items-center gap-3 rounded-2xl border border-[#cde0ad] bg-[#f2f6ea]/65 px-4 py-3.5 text-left transition hover:border-[#7c9a4d] hover:bg-[#e5efd4]/70"
           >
-            <Camera className="h-4 w-4" />
-            <span>Take Photo with Camera</span>
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#648237] text-white shadow-xs">
+              <Camera className="h-4 w-4" />
+            </span>
+            <span className="min-w-0">
+              <span className="block text-xs font-bold text-[#3f5320]">
+                Capture with Camera
+              </span>
+              <span className="block text-[11px] text-[#5a6f35]">
+                Front or rear tablet camera
+              </span>
+            </span>
           </button>
         </div>
       )}
@@ -250,7 +268,7 @@ export function IdDocumentCapture({
       {/* Camera Capture & Preview Modal */}
       {cameraOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-2xl">
+          <div className="max-h-[92svh] w-full max-w-lg overflow-y-auto rounded-2xl border border-stone-200 bg-white shadow-2xl">
             <div className="flex items-center justify-between border-b border-stone-200 px-5 py-3.5">
               <div className="flex items-center gap-2">
                 <Camera className="h-4 w-4 text-[#648237]" />
@@ -369,7 +387,7 @@ export function IdDocumentCapture({
       {/* Full-Size Attached ID Preview Modal */}
       {previewOpen && isImage && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-2xl">
+          <div className="max-h-[92svh] w-full max-w-lg overflow-y-auto rounded-2xl border border-stone-200 bg-white shadow-2xl">
             <div className="flex items-center justify-between border-b border-stone-200 px-5 py-3.5">
               <h3 className="truncate text-sm font-bold text-[#121312]">
                 ID Preview — {fileName}

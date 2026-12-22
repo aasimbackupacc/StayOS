@@ -29,6 +29,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { formatDateShort, formatDateTime, formatINR } from "@/lib/utils";
+import { loadImageMeta } from "@/lib/pdf-helpers";
 import { useRealtimeSync } from "@/lib/use-realtime-sync";
 import { ReportsAnalytics } from "./ReportsAnalytics";
 import { CustomSelect } from "@/components/CustomSelect";
@@ -254,28 +255,6 @@ function compareStayLogByRule(
       return (at - bt) * dir;
     }
   }
-}
-
-function loadImageMeta(
-  dataUrl: string
-): Promise<{ width: number; height: number; ext: "png" | "jpeg" } | null> {
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.onload = () => {
-      const lower = dataUrl.slice(0, 40).toLowerCase();
-      const ext: "png" | "jpeg" =
-        lower.includes("image/jpeg") || lower.includes("image/jpg")
-          ? "jpeg"
-          : "png";
-      resolve({
-        width: img.naturalWidth || 400,
-        height: img.naturalHeight || 400,
-        ext,
-      });
-    };
-    img.onerror = () => resolve(null);
-    img.src = dataUrl;
-  });
 }
 
 const TABLE_HEAD_CLASS =

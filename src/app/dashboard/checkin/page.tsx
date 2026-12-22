@@ -31,16 +31,25 @@ export default async function CheckInPage({
   }
 
   const params = await searchParams;
-  const hotels = await prisma.hotel.findMany({
+  const rawHotels = await prisma.hotel.findMany({
     where: getScopedHotelFilter(ctx),
     select: {
       id: true,
       name: true,
       code: true,
       city: true,
+      address: true,
     },
     orderBy: { createdAt: "asc" },
   });
+
+  const hotels = rawHotels.map((h) => ({
+    id: h.id,
+    name: h.name,
+    code: h.code,
+    city: h.city,
+    logoDataUrl: h.address?.startsWith("data:image/") ? h.address : null,
+  }));
 
   const initialHotelId =
     isAdmin && params.hotelId && hotels.some((h) => h.id === params.hotelId)

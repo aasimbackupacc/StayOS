@@ -62,6 +62,21 @@ const assignDeskSchema = z.object({
   notes: z.string().optional(),
 });
 
+function deriveOrgPrefix(orgName: string): string {
+  const cleaned = orgName.replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
+  if (!cleaned) return "ORG";
+  return cleaned.slice(0, 3);
+}
+
+function isUniqueConstraintError(err: unknown): boolean {
+  return (
+    typeof err === "object" &&
+    err !== null &&
+    "code" in err &&
+    (err as { code?: string }).code === "P2002"
+  );
+}
+
 export async function POST(req: Request) {
   try {
     const ctx = await getRequiredSessionContext();
@@ -82,90 +97,141 @@ export async function POST(req: Request) {
     const hasRoom = Boolean(data.roomId);
     const isWalkInWithRoom = hasRoom && data.bookingType === "WALK_IN";
 
-    const result = await prisma.$transaction(async (tx) => {
-      let roomId: string | null = null;
-      if (data.roomId) {
-        const room = await tx.room.findFirst({
+    const createBookingTx = () =>
+      prisma.$transaction(async (tx) => {
+        let roomId: string | null = null;
+        if (data.roomId) {
+          const room = await tx.room.findFirst({
+            where: {
+              id: data.roomId,
+              hotelId: data.hotelId,
+              hotel: { organizationId: ctx.organizationId },
+            },
+          });
+
+          if (!room) {
+            throw new Error("ROOM_NOT_FOUND");
+          }
+
+          if (isWalkInWithRoom && room.status !== "AVAILABLE") {
+            throw new Error("ROOM_NOT_AVAILABLE");
+          }
+          roomId = room.id;
+        }
+
+        const org = await tx.organization.findUnique({
+          where: { id: ctx.organizationId },
+          select: { name: true },
+        });
+        const prefix = deriveOrgPrefix(org?.name || ctx.organizationName);
+
+        const existingPrefixed = await tx.booking.findMany({
           where: {
-            id: data.roomId,
-            hotelId: data.hotelId,
-            hotel: { organizationId: ctx.organizationId },
+            bookingCode: { startsWith: `${prefix}-` },
+          },
+          select: { organizationId: true, bookingCode: true },
+        });
+
+        const orgCodePattern = new RegExp(`^${prefix}-(\\d+)$`);
+        const globallyUsed = new Set(
+          existingPrefixed.map((row) => row.bookingCode)
+        );
+        let maxOrgSeq = 0;
+        for (const row of existingPrefixed) {
+          if (row.organizationId !== ctx.organizationId) continue;
+          const match = orgCodePattern.exec(row.bookingCode);
+          if (match) {
+            const parsedNum = Number.parseInt(match[1], 10);
+            if (Number.isFinite(parsedNum) && parsedNum > maxOrgSeq) {
+              maxOrgSeq = parsedNum;
+            }
+          }
+        }
+
+        const formatOrgBookingCode = (seq: number) =>
+          `${prefix}-${String(seq).padStart(2, "0")}`;
+
+        let nextSeq = maxOrgSeq + 1;
+        while (globallyUsed.has(formatOrgBookingCode(nextSeq))) {
+          nextSeq += 1;
+        }
+        const bookingCode = formatOrgBookingCode(nextSeq);
+
+        const guest = await tx.guest.create({
+          data: {
+            organizationId: ctx.organizationId,
+            fullName: data.guest.fullName.trim(),
+            phone: data.guest.phone.trim(),
+            email: data.guest.email?.trim() || null,
+            nationality: data.guest.nationality?.trim() || "Indian",
+            address: data.guest.address?.trim() || null,
+            idProofType: data.guest.idProofType || null,
+            idProofNumber: data.guest.idProofNumber?.trim() || null,
+            idProofFileName: data.guest.idProofFileName || null,
+            idProofDataUrl: data.guest.idProofDataUrl || null,
+            signatureDataUrl: data.guest.signatureDataUrl || null,
+            companyName: data.guest.companyName?.trim() || null,
+            gstin: data.guest.gstin?.trim() || null,
           },
         });
 
-        if (!room) {
-          throw new Error("ROOM_NOT_FOUND");
-        }
+        const status = !hasRoom
+          ? "PENDING_ASSIGNMENT"
+          : isWalkInWithRoom
+            ? "CHECKED_IN"
+            : "RESERVED";
 
-        if (isWalkInWithRoom && room.status !== "AVAILABLE") {
-          throw new Error("ROOM_NOT_AVAILABLE");
-        }
-        roomId = room.id;
-      }
-
-      const guest = await tx.guest.create({
-        data: {
-          organizationId: ctx.organizationId,
-          fullName: data.guest.fullName.trim(),
-          phone: data.guest.phone.trim(),
-          email: data.guest.email?.trim() || null,
-          nationality: data.guest.nationality?.trim() || "Indian",
-          address: data.guest.address?.trim() || null,
-          idProofType: data.guest.idProofType || null,
-          idProofNumber: data.guest.idProofNumber?.trim() || null,
-          idProofFileName: data.guest.idProofFileName || null,
-          idProofDataUrl: data.guest.idProofDataUrl || null,
-          signatureDataUrl: data.guest.signatureDataUrl || null,
-          companyName: data.guest.companyName?.trim() || null,
-          gstin: data.guest.gstin?.trim() || null,
-        },
-      });
-
-      const bookingCode = `DC-${Date.now().toString().slice(-6)}-${Math.floor(
-        10 + Math.random() * 90
-      )}`;
-
-      const status = !hasRoom
-        ? "PENDING_ASSIGNMENT"
-        : isWalkInWithRoom
-          ? "CHECKED_IN"
-          : "RESERVED";
-
-      const booking = await tx.booking.create({
-        data: {
-          bookingCode,
-          organizationId: ctx.organizationId,
-          hotelId: data.hotelId,
-          roomId,
-          guestId: guest.id,
-          createdById: ctx.userId,
-          bookingType: data.bookingType,
-          leadSource: data.leadSource,
-          status,
-          checkInExpected: new Date(data.checkInExpected),
-          checkOutExpected: new Date(data.checkOutExpected),
-          checkInTime: data.checkInTime,
-          checkOutTime: data.checkOutTime,
-          checkedInAt: status === "CHECKED_IN" ? new Date() : null,
-          adults: data.adults,
-          children: data.children,
-          vehicleNumber: data.vehicleNumber?.trim().toUpperCase() || null,
-          nightlyRate: data.nightlyRate,
-          advancePaid: data.advancePaid,
-          notes: data.notes?.trim() || null,
-        },
-        include: { guest: true, room: true },
-      });
-
-      if (status === "CHECKED_IN" && roomId) {
-        await tx.room.update({
-          where: { id: roomId },
-          data: { status: "OCCUPIED" },
+        const booking = await tx.booking.create({
+          data: {
+            bookingCode,
+            organizationId: ctx.organizationId,
+            hotelId: data.hotelId,
+            roomId,
+            guestId: guest.id,
+            createdById: ctx.userId,
+            bookingType: data.bookingType,
+            leadSource: data.leadSource,
+            status,
+            checkInExpected: new Date(data.checkInExpected),
+            checkOutExpected: new Date(data.checkOutExpected),
+            checkInTime: data.checkInTime,
+            checkOutTime: data.checkOutTime,
+            checkedInAt: status === "CHECKED_IN" ? new Date() : null,
+            adults: data.adults,
+            children: data.children,
+            vehicleNumber: data.vehicleNumber?.trim().toUpperCase() || null,
+            nightlyRate: data.nightlyRate,
+            advancePaid: data.advancePaid,
+            notes: data.notes?.trim() || null,
+          },
+          include: { guest: true, room: true },
         });
-      }
 
-      return booking;
-    });
+        if (status === "CHECKED_IN" && roomId) {
+          await tx.room.update({
+            where: { id: roomId },
+            data: { status: "OCCUPIED" },
+          });
+        }
+
+        return booking;
+      });
+
+    let result: Awaited<ReturnType<typeof createBookingTx>> | null = null;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        result = await createBookingTx();
+        break;
+      } catch (txErr) {
+        if (attempt < 2 && isUniqueConstraintError(txErr)) {
+          continue;
+        }
+        throw txErr;
+      }
+    }
+    if (!result) {
+      throw new Error("Could not allocate unique booking reference code");
+    }
 
     if (result.status === "CHECKED_IN") {
       await recordCheckInStaff(result.id, ctx.name);

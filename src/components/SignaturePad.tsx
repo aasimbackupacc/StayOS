@@ -107,7 +107,7 @@ export function SignaturePad({
       </div>
 
       {showingSavedPreview ? (
-        <div className="relative flex h-36 items-center justify-center overflow-hidden rounded-xl border-2 border-[#cde0ad] bg-[#f2f6ea]/30 p-3">
+        <div className="relative flex h-40 items-center justify-center overflow-hidden rounded-2xl border-2 border-[#cde0ad] bg-[#f2f6ea]/30 p-3">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={value}
@@ -116,22 +116,27 @@ export function SignaturePad({
           />
         </div>
       ) : (
-        <div className="relative overflow-hidden rounded-xl border-2 border-dashed border-stone-300 bg-[#fafaf8]/70 transition focus-within:border-[#7c9a4d]">
+        <div className="relative overflow-hidden rounded-2xl border-2 border-dashed border-stone-300 bg-[#fafaf8] transition focus-within:border-[#7c9a4d] hover:border-stone-400">
           <canvas
             ref={canvasRef}
             width={900}
-            height={240}
+            height={260}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={finishStroke}
             onPointerCancel={finishStroke}
-            className="h-36 w-full cursor-crosshair touch-none bg-transparent"
+            className="h-40 w-full cursor-crosshair touch-none bg-transparent"
           />
           <div className="pointer-events-none absolute right-6 bottom-5 left-6 border-b border-stone-300/80" />
           {!hasNewStrokes && (
-            <p className="pointer-events-none absolute inset-0 flex items-center justify-center text-xs font-medium text-stone-400">
-              Sign here using finger, stylus, or mouse
-            </p>
+            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1 text-center">
+              <p className="text-xs font-semibold text-stone-500">
+                Sign here using finger, stylus, or mouse
+              </p>
+              <p className="text-[10.5px] text-stone-400">
+                By signing, guest confirms registration details
+              </p>
+            </div>
           )}
         </div>
       )}
