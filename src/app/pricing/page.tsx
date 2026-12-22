@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { LandingNavbar } from "@/components/LandingNavbar";
 import { PricingCalculator } from "@/components/PricingCalculator";
 import { getSessionContext } from "@/lib/auth";
@@ -39,9 +40,14 @@ export default async function PricingPage({
     : null;
 
   const orgPlan = getPlanById(orgRow?.razorpaySubscriptionId);
+  const savedCouponMatch = orgRow?.razorpaySubscriptionId?.match(
+    /:coupon:([A-Za-z0-9_-]+)/
+  );
   const requestedPlan = getPlanById(params.plan);
   const initialPlanId = requestedPlan?.id ?? orgPlan?.id ?? null;
-  const initialCoupon = validateCouponCode(params.coupon);
+  const initialCoupon = validateCouponCode(
+    params.coupon ?? savedCouponMatch?.[1]
+  );
 
   const currentOrg = orgRow
     ? {
@@ -90,15 +96,24 @@ export default async function PricingPage({
         </div>
 
         <div className="mt-10">
-          <PricingCalculator
-            initialPlanId={initialPlanId}
-            initialHotelCount={initialHotelCount}
-            initialCoupon={initialCoupon}
-            autoCheckout={autoCheckout}
-            paymentRequired={paymentRequired}
-            bypassRazorpay={BYPASS_RAZORPAY_CHECKOUT}
-            currentOrg={currentOrg}
-          />
+          <Suspense
+            fallback={
+              <div className="mx-auto max-w-6xl rounded-3xl border border-stone-200 bg-white p-12 text-center text-sm text-[#5a5f58]">
+                Loading pricing plans...
+              </div>
+            }
+          >
+            <PricingCalculator
+              key={`${initialPlanId ?? ""}-${initialHotelCount}-${initialCoupon?.code ?? ""}`}
+              initialPlanId={initialPlanId}
+              initialHotelCount={initialHotelCount}
+              initialCoupon={initialCoupon}
+              autoCheckout={autoCheckout}
+              paymentRequired={paymentRequired}
+              bypassRazorpay={BYPASS_RAZORPAY_CHECKOUT}
+              currentOrg={currentOrg}
+            />
+          </Suspense>
         </div>
       </main>
     </div>

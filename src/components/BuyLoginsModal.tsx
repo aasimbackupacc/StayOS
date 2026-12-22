@@ -23,15 +23,11 @@ import {
   getPlanById,
   type HotelQuotaInfo,
 } from "@/lib/plans";
+import {
+  RAZORPAY_CHECKOUT_SCRIPT_URL,
+  startRazorpayOrderCheckout,
+} from "@/lib/razorpay-client";
 import { formatINR } from "@/lib/utils";
-
-declare global {
-  interface Window {
-    Razorpay: new (options: Record<string, unknown>) => {
-      open: () => void;
-    };
-  }
-}
 
 type CouponState = {
   code: string;
@@ -157,78 +153,47 @@ export function BuyLoginsModal({
     }
 
     try {
-      const res = await fetch("/api/razorpay/create-order", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          planId: plan.id,
-          hotelCount: additionalLogins,
-          couponCode: appliedCoupon?.code,
-          mode: "add_logins",
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Unable to initiate Razorpay checkout.");
-      }
-
-      if (data.freeActivation) {
-        onSuccess({
-          addedLogins: data.addedLogins ?? additionalLogins,
-          maxHotels: data.maxHotels,
-          maxLogins: data.maxLogins,
-          planName: data.planName || plan.name,
-        });
-        setSubmitting(false);
-        return;
-      }
-
-      if (typeof window.Razorpay === "undefined") {
-        throw new Error("Razorpay checkout is still loading. Please retry.");
-      }
-
-      const rzp = new window.Razorpay({
-        key: data.keyId,
-        amount: data.amount,
-        currency: data.currency,
-        name: "Duocore StayOS",
+      await startRazorpayOrderCheckout({
+        planId: plan.id,
+        hotelCount: additionalLogins,
+        couponCode: appliedCoupon?.code,
+        mode: "add_logins",
         description: `+${additionalLogins} Additional Hotel Login${additionalLogins > 1 ? "s" : ""} (${plan.name})`,
-        order_id: data.orderId,
-        prefill: {
-          name: data.userName || "",
-          email: data.userEmail || "",
-        },
-        theme: { color: "#7c9a4d" },
-        modal: {
-          ondismiss: () => setSubmitting(false),
-        },
-        handler: async (response: {
-          razorpay_order_id: string;
-          razorpay_payment_id: string;
-          razorpay_signature: string;
-        }) => {
-          const verifyRes = await fetch("/api/razorpay/verify", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(response),
-          });
-          const verifyData = await verifyRes.json();
+        themeColor: "#7c9a4d",
+        onFreeActivation: (data) => {
           setSubmitting(false);
-          if (!verifyRes.ok) {
-            setError(verifyData.error || "Payment verification failed.");
-            return;
-          }
           onSuccess({
-            addedLogins: verifyData.addedLogins ?? additionalLogins,
-            maxHotels:
-              verifyData.maxHotels ?? quota.maxHotels + additionalLogins,
-            maxLogins:
-              verifyData.maxLogins ?? quota.maxLogins + additionalLogins,
-            planName: verifyData.planName || plan.name,
+            addedLogins: Number(data.addedLogins ?? additionalLogins),
+            maxHotels: Number(data.maxHotels ?? quota.maxHotels + additionalLogins),
+            maxLogins: Number(data.maxLogins ?? quota.maxLogins + additionalLogins),
+            planName:
+              typeof data.planName === "string" ? data.planName : plan.name,
           });
+        },
+        onPaymentSuccess: (verifyData) => {
+          setSubmitting(false);
+          onSuccess({
+            addedLogins: Number(verifyData.addedLogins ?? additionalLogins),
+            maxHotels: Number(
+              verifyData.maxHotels ?? quota.maxHotels + additionalLogins
+            ),
+            maxLogins: Number(
+              verifyData.maxLogins ?? quota.maxLogins + additionalLogins
+            ),
+            planName:
+              typeof verifyData.planName === "string"
+                ? verifyData.planName
+                : plan.name,
+          });
+        },
+        onDismiss: () => {
+          setSubmitting(false);
+        },
+        onError: (msg) => {
+          setSubmitting(false);
+          setError(msg);
         },
       });
-      rzp.open();
     } catch (err) {
       setSubmitting(false);
       setError(
@@ -248,7 +213,7 @@ export function BuyLoginsModal({
     >
       {!bypassRazorpay && (
         <Script
-          src="https://checkout.razorpay.com/v1/checkout.js"
+          src={RAZORPAY_CHECKOUT_SCRIPT_URL}
           strategy="afterInteractive"
         />
       )}

@@ -1,8 +1,8 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Script from "next/script";
 import {
   AlertCircle,
@@ -19,6 +19,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { validateCouponCode } from "@/lib/coupons";
 import {
   PRICING_PLANS,
   applyDiscountInr,
@@ -27,15 +28,11 @@ import {
   normalizeHotelCount,
   type PlanId,
 } from "@/lib/plans";
+import {
+  RAZORPAY_CHECKOUT_SCRIPT_URL,
+  startRazorpayOrderCheckout,
+} from "@/lib/razorpay-client";
 import { formatINR } from "@/lib/utils";
-
-declare global {
-  interface Window {
-    Razorpay: new (options: Record<string, unknown>) => {
-      open: () => void;
-    };
-  }
-}
 
 type CurrentOrgSummary = {
   name: string;
@@ -69,13 +66,29 @@ export function PricingCalculator({
 }) {
   const { data: session } = useSession();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const didAutoLaunch = useRef(false);
 
-  const [hotelCount, setHotelCount] = useState(() =>
-    normalizeHotelCount(initialHotelCount)
+  const urlPlanId = getPlanById(searchParams.get("plan"))?.id ?? null;
+  const urlHotelsRaw = searchParams.get("hotels");
+  const urlCoupon = validateCouponCode(searchParams.get("coupon"));
+  const urlCheckout = searchParams.get("checkout") === "1";
+
+  const resolvedInitialPlanId = urlPlanId ?? initialPlanId;
+  const resolvedInitialHotelCount = normalizeHotelCount(
+    urlHotelsRaw ?? initialHotelCount
   );
-  const [couponInput, setCouponInput] = useState(initialCoupon?.code ?? "");
-  const [appliedCoupon, setAppliedCoupon] = useState<CouponState>(initialCoupon);
+  const resolvedInitialCoupon = urlCoupon ?? initialCoupon;
+  const resolvedAutoCheckout =
+    !bypassRazorpay && (autoCheckout || urlCheckout);
+
+  const [hotelCount, setHotelCount] = useState(() => resolvedInitialHotelCount);
+  const [couponInput, setCouponInput] = useState(
+    resolvedInitialCoupon?.code ?? ""
+  );
+  const [appliedCoupon, setAppliedCoupon] = useState<CouponState>(
+    resolvedInitialCoupon
+  );
   const [couponBusy, setCouponBusy] = useState(false);
   const [couponError, setCouponError] = useState<string | null>(null);
 
@@ -91,7 +104,7 @@ export function PricingCalculator({
   const activePaidPlanId =
     currentOrg?.subscriptionStatus === "ACTIVE" ? currentOrg.planCode : null;
   const pendingPlan =
-    getPlanById(initialPlanId) ??
+    getPlanById(resolvedInitialPlanId) ??
     getPlanById(currentOrg?.planCode) ??
     PRICING_PLANS[1];
   const pendingPricing = applyDiscountInr(
@@ -138,181 +151,164 @@ export function PricingCalculator({
     setCouponError(null);
   }
 
-  async function handleSelectPlan(planId: PlanId, targetHotels = hotelCount) {
-    setMessage(null);
-    const plan = getPlanById(planId);
-    if (!plan) return;
-    const safeHotels = normalizeHotelCount(targetHotels);
+  const handleSelectPlan = useCallback(
+    async (
+      planId: PlanId,
+      targetHotels = hotelCount,
+      targetCoupon = appliedCoupon
+    ) => {
+      setMessage(null);
+      const plan = getPlanById(planId);
+      if (!plan) return;
+      const safeHotels = normalizeHotelCount(targetHotels);
 
-    // Account creation requires choosing a plan first.
-    if (!session?.user) {
-      const qs = new URLSearchParams({
-        plan: plan.id,
-        hotels: String(safeHotels),
-      });
-      if (appliedCoupon?.code) {
-        qs.set("coupon", appliedCoupon.code);
-      }
-      router.push(`/signup?${qs.toString()}`);
-      return;
-    }
-
-    if (isNonAdminUser) {
-      setMessage({
-        type: "error",
-        text: "Only Organization Admins can subscribe or upgrade plans.",
-      });
-      return;
-    }
-
-    setLoadingPlanId(plan.id);
-
-    const { finalInr } = applyDiscountInr(
-      calculatePlanTotalInr(plan, safeHotels),
-      appliedCoupon?.discountPercent ?? 0
-    );
-
-    // Bypass Razorpay when under verification or when a 100% coupon reduces total to ₹0.
-    if (bypassRazorpay || finalInr <= 0) {
-      try {
-        const res = await fetch("/api/plans/activate", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            planId: plan.id,
-            hotelCount: safeHotels,
-            couponCode: appliedCoupon?.code,
-          }),
+      // Account creation requires choosing a plan first.
+      if (!session?.user) {
+        const qs = new URLSearchParams({
+          plan: plan.id,
+          hotels: String(safeHotels),
         });
-        const data = await res.json();
-        setLoadingPlanId(null);
-        if (!res.ok) {
-          throw new Error(data.error || "Unable to activate plan");
+        if (targetCoupon?.code) {
+          qs.set("coupon", targetCoupon.code);
         }
-        setMessage({
-          type: "success",
-          text: `${plan.name} Plan activated for ${safeHotels} hotel${safeHotels > 1 ? "s" : ""}! Redirecting to your workspace...`,
-        });
-        router.push("/dashboard/hotels");
-        router.refresh();
-      } catch (err) {
-        setLoadingPlanId(null);
-        setMessage({
-          type: "error",
-          text: err instanceof Error ? err.message : "Plan activation failed",
-        });
-      }
-      return;
-    }
-
-    try {
-      const res = await fetch("/api/razorpay/create-order", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          planId: plan.id,
-          hotelCount: safeHotels,
-          couponCode: appliedCoupon?.code,
-        }),
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Unable to initiate Razorpay checkout");
-      }
-
-      if (data.freeActivation) {
-        setLoadingPlanId(null);
-        setMessage({
-          type: "success",
-          text: `${plan.name} Plan activated! Redirecting to your workspace...`,
-        });
-        router.push("/dashboard/hotels");
-        router.refresh();
+        router.push(`/signup?${qs.toString()}`);
         return;
       }
 
-      if (typeof window.Razorpay === "undefined") {
-        throw new Error("Razorpay checkout is still loading. Please try again.");
+      if (isNonAdminUser) {
+        setMessage({
+          type: "error",
+          text: "Only Organization Admins can subscribe or upgrade plans.",
+        });
+        return;
       }
 
-      const rzp = new window.Razorpay({
-        key: data.keyId,
-        amount: data.amount,
-        currency: data.currency,
-        name: "Duocore StayOS",
-        description: `${plan.name} Plan (${safeHotels} Hotel${safeHotels > 1 ? "s" : ""} • 1 Login / hotel)`,
-        order_id: data.orderId,
-        prefill: {
-          name: data.userName || "",
-          email: data.userEmail || "",
-        },
-        theme: { color: "#7c9a4d" },
-        modal: {
-          ondismiss: () => {
-            setLoadingPlanId(null);
-          },
-        },
-        handler: async (response: {
-          razorpay_order_id: string;
-          razorpay_payment_id: string;
-          razorpay_signature: string;
-        }) => {
-          const verifyRes = await fetch("/api/razorpay/verify", {
+      setLoadingPlanId(plan.id);
+
+      const { finalInr } = applyDiscountInr(
+        calculatePlanTotalInr(plan, safeHotels),
+        targetCoupon?.discountPercent ?? 0
+      );
+
+      // Bypass Razorpay when under verification or when a 100% coupon reduces total to ₹0.
+      if (bypassRazorpay || finalInr <= 0) {
+        try {
+          const res = await fetch("/api/plans/activate", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(response),
+            body: JSON.stringify({
+              planId: plan.id,
+              hotelCount: safeHotels,
+              couponCode: targetCoupon?.code,
+            }),
           });
-          const verifyData = await verifyRes.json();
+          const data = await res.json();
           setLoadingPlanId(null);
+          if (!res.ok) {
+            throw new Error(data.error || "Unable to activate plan");
+          }
+          setMessage({
+            type: "success",
+            text: `${plan.name} Plan activated for ${safeHotels} hotel${safeHotels > 1 ? "s" : ""}! Redirecting to your workspace...`,
+          });
+          router.push("/dashboard/hotels");
+          router.refresh();
+        } catch (err) {
+          setLoadingPlanId(null);
+          setMessage({
+            type: "error",
+            text: err instanceof Error ? err.message : "Plan activation failed",
+          });
+        }
+        return;
+      }
 
-          if (!verifyRes.ok) {
+      try {
+        await startRazorpayOrderCheckout({
+          planId: plan.id,
+          hotelCount: safeHotels,
+          couponCode: targetCoupon?.code,
+          mode: "replace",
+          description: `${plan.name} Plan (${safeHotels} Hotel${safeHotels > 1 ? "s" : ""} • 1 Login / hotel)`,
+          themeColor: "#7c9a4d",
+          onFreeActivation: () => {
+            setLoadingPlanId(null);
             setMessage({
-              type: "error",
-              text: verifyData.error || "Payment verification failed",
+              type: "success",
+              text: `${plan.name} Plan activated! Redirecting to your workspace...`,
             });
-          } else {
+            router.push("/dashboard/hotels");
+            router.refresh();
+          },
+          onPaymentSuccess: () => {
+            setLoadingPlanId(null);
             setMessage({
               type: "success",
               text: `${plan.name} Plan activated for ${safeHotels} hotel${safeHotels > 1 ? "s" : ""}! Redirecting to your workspace...`,
             });
-            router.push("/dashboard/reports");
+            router.push("/dashboard/hotels");
             router.refresh();
-          }
-        },
-      });
+          },
+          onDismiss: () => {
+            setLoadingPlanId(null);
+          },
+          onError: (msg) => {
+            setLoadingPlanId(null);
+            setMessage({
+              type: "error",
+              text: msg,
+            });
+          },
+        });
+      } catch (err) {
+        setLoadingPlanId(null);
+        setMessage({
+          type: "error",
+          text: err instanceof Error ? err.message : "Razorpay checkout failed",
+        });
+      }
+    },
+    [
+      appliedCoupon,
+      bypassRazorpay,
+      hotelCount,
+      isNonAdminUser,
+      router,
+      session?.user,
+    ]
+  );
 
-      rzp.open();
-    } catch (err) {
-      setLoadingPlanId(null);
-      setMessage({
-        type: "error",
-        text: err instanceof Error ? err.message : "Razorpay checkout failed",
-      });
-    }
-  }
-
-  function handleScriptReady() {
+  useEffect(() => {
     if (
-      !bypassRazorpay &&
-      autoCheckout &&
+      resolvedAutoCheckout &&
       !didAutoLaunch.current &&
       session?.user &&
       !isNonAdminUser &&
-      initialPlanId
+      resolvedInitialPlanId
     ) {
       didAutoLaunch.current = true;
-      void handleSelectPlan(initialPlanId, initialHotelCount);
+      void handleSelectPlan(
+        resolvedInitialPlanId,
+        resolvedInitialHotelCount,
+        resolvedInitialCoupon
+      );
     }
-  }
+  }, [
+    handleSelectPlan,
+    isNonAdminUser,
+    resolvedAutoCheckout,
+    resolvedInitialCoupon,
+    resolvedInitialHotelCount,
+    resolvedInitialPlanId,
+    session?.user,
+  ]);
 
   return (
     <>
       {!bypassRazorpay && (
         <Script
-          src="https://checkout.razorpay.com/v1/checkout.js"
+          src={RAZORPAY_CHECKOUT_SCRIPT_URL}
           strategy="afterInteractive"
-          onReady={handleScriptReady}
         />
       )}
 

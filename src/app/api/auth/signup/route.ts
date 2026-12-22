@@ -70,11 +70,87 @@ export async function POST(req: Request) {
     const activateImmediately = BYPASS_RAZORPAY_CHECKOUT || finalPaise <= 0;
 
     const email = parsed.data.email.toLowerCase().trim();
-    const existing = await prisma.user.findUnique({ where: { email } });
+    const existing = await prisma.user.findUnique({
+      where: { email },
+      include: {
+        memberships: {
+          include: { organization: true },
+          orderBy: { createdAt: "asc" },
+        },
+      },
+    });
     if (existing) {
+      const hasNonPendingOrg = existing.memberships.some(
+        (m) => m.organization.subscriptionStatus !== "PAST_DUE"
+      );
+      const pendingAdminMembership = !hasNonPendingOrg
+        ? existing.memberships.find(
+            (m) =>
+              m.role === "ORG_ADMIN" &&
+              m.organization.subscriptionStatus === "PAST_DUE"
+          )
+        : undefined;
+
+      if (!pendingAdminMembership) {
+        return NextResponse.json(
+          { error: "An account with this email already exists" },
+          { status: 409 }
+        );
+      }
+
+      const passwordMatches = await bcrypt.compare(
+        parsed.data.password,
+        existing.passwordHash
+      );
+      if (!passwordMatches) {
+        return NextResponse.json(
+          {
+            error:
+              "An account with this email is pending payment. Use the same password you set before, or log in to finish checkout.",
+          },
+          { status: 409 }
+        );
+      }
+
+      const resumed = await prisma.$transaction(async (tx) => {
+        const periodEnd = new Date();
+        periodEnd.setDate(periodEnd.getDate() + plan.durationDays);
+
+        const org = await tx.organization.update({
+          where: { id: pendingAdminMembership.organizationId },
+          data: {
+            name: parsed.data.organizationName.trim(),
+            phone: parsed.data.phone?.trim() || null,
+            planType: plan.planType,
+            razorpaySubscriptionId: `plan:${plan.id}${coupon ? `:coupon:${coupon.code}` : ""}`,
+            billingCycle: plan.billingCycle,
+            maxHotels: hotelCount,
+            maxLogins: hotelCount,
+            subscriptionStatus: activateImmediately ? "ACTIVE" : "PAST_DUE",
+            currentPeriodEnd: activateImmediately ? periodEnd : null,
+          },
+        });
+
+        await tx.user.update({
+          where: { id: existing.id },
+          data: {
+            name: parsed.data.name.trim(),
+            phone: parsed.data.phone?.trim() || existing.phone,
+          },
+        });
+
+        return { org };
+      });
+
       return NextResponse.json(
-        { error: "An account with this email already exists" },
-        { status: 409 }
+        {
+          ok: true,
+          resumedPending: true,
+          organizationId: resumed.org.id,
+          userId: existing.id,
+          subscriptionStatus: resumed.org.subscriptionStatus,
+        },
+        { status: 200 }
       );
     }
 

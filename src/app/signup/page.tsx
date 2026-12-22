@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { signIn } from "next-auth/react";
 import { useRouter, useSearchParams } from "next/navigation";
+import Script from "next/script";
 import {
   ArrowLeft,
   ArrowRight,
@@ -34,6 +35,10 @@ import {
 } from "@/lib/plans";
 import { COUNTRY_CODES, formatPhoneWithCode } from "@/lib/country-codes";
 import { CustomSelect } from "@/components/CustomSelect";
+import {
+  RAZORPAY_CHECKOUT_SCRIPT_URL,
+  startRazorpayOrderCheckout,
+} from "@/lib/razorpay-client";
 import { formatINR } from "@/lib/utils";
 
 type CouponState = {
@@ -285,26 +290,60 @@ function SignupForm() {
         throw new Error(data.error || "Could not create account");
       }
 
-      await signIn("credentials", {
+      const signInRes = await signIn("credentials", {
         email: form.email,
         password: form.password,
         redirect: false,
       });
 
+      if (signInRes?.error) {
+        throw new Error(
+          signInRes.error === "CredentialsSignin"
+            ? "Account saved, but automatic sign-in failed. Please sign in to complete payment."
+            : signInRes.error
+        );
+      }
+
       if (BYPASS_RAZORPAY_CHECKOUT || finalInr <= 0) {
         router.push("/dashboard/hotels");
-      } else {
-        const qs = new URLSearchParams({
-          plan: selectedPlan.id,
-          hotels: String(safeHotels),
-          checkout: "1",
-        });
-        if (appliedCoupon?.code) {
-          qs.set("coupon", appliedCoupon.code);
-        }
-        router.push(`/pricing?${qs.toString()}`);
+        router.refresh();
+        return;
       }
-      router.refresh();
+
+      await startRazorpayOrderCheckout({
+        planId: selectedPlan.id,
+        hotelCount: safeHotels,
+        couponCode: appliedCoupon?.code,
+        mode: "replace",
+        description: `${selectedPlan.name} Plan (${safeHotels} ${
+          safeHotels === 1 ? "hotel" : "hotels"
+        }) - 365-day license${
+          appliedCoupon ? ` [${appliedCoupon.code}]` : ""
+        }`,
+        prefill: {
+          name: form.name.trim(),
+          email: form.email.trim(),
+          contact: formattedPhone,
+        },
+        onFreeActivation: () => {
+          router.push("/dashboard/hotels");
+          router.refresh();
+        },
+        onPaymentSuccess: () => {
+          router.push("/dashboard/hotels");
+          router.refresh();
+        },
+        onDismiss: () => {
+          setLoading(false);
+          setError(
+            "Razorpay checkout was closed before payment completed. Click Create Account & Pay below to reopen it."
+          );
+        },
+        onError: (msg) => {
+          setLoading(false);
+          setError(msg);
+        },
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Signup failed");
       setLoading(false);
@@ -756,7 +795,9 @@ function SignupForm() {
                   {loading ? (
                     <>
                       <Loader2 className="h-4 w-4 animate-spin" />
-                      Creating Account...
+                      {BYPASS_RAZORPAY_CHECKOUT || finalInr <= 0
+                        ? "Creating Account..."
+                        : "Opening Razorpay..."}
                     </>
                   ) : BYPASS_RAZORPAY_CHECKOUT || finalInr <= 0 ? (
                     <>
@@ -766,7 +807,7 @@ function SignupForm() {
                   ) : (
                     <>
                       <CreditCard className="h-4 w-4 text-[#a8c673]" />
-                      <span>Continue to Razorpay</span>
+                      <span>Create Account &amp; Pay</span>
                       <ArrowRight className="h-4 w-4" />
                     </>
                   )}
@@ -775,11 +816,18 @@ function SignupForm() {
             </div>
           </form>
 
+          {!BYPASS_RAZORPAY_CHECKOUT && (
+            <Script
+              src={RAZORPAY_CHECKOUT_SCRIPT_URL}
+              strategy="afterInteractive"
+            />
+          )}
+
           <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-stone-100 pt-4 text-xs text-[#5a5f58]">
             <span>
               {BYPASS_RAZORPAY_CHECKOUT || finalInr <= 0
                 ? "Instant activation while Razorpay verification is in progress."
-                : "Next step: complete secure Razorpay checkout."}
+                : "Razorpay checkout opens right here on this page."}
             </span>
             <span>
               Already have an account?{" "}
