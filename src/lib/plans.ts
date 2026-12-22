@@ -2,9 +2,8 @@ import type { BillingCycle, PlanType } from "@prisma/client";
 
 export type PlanId = "starter" | "growth" | "enterprise";
 
-// Temporarily bypass Razorpay payment step while merchant KYC verification completes.
-// Flip to `false` once Razorpay API keys are active to enforce Razorpay Checkout.
-export const BYPASS_RAZORPAY_CHECKOUT = true;
+// Enforce live Razorpay Checkout for plan purchases and login upgrades.
+export const BYPASS_RAZORPAY_CHECKOUT = false;
 
 export interface PricingPlan {
   id: PlanId;
