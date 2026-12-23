@@ -475,7 +475,7 @@ export function TeamClient({
                 placeholder="Staff Email"
                 className="rounded-lg border border-stone-300 px-3 py-2 text-sm outline-none focus:border-[#7c9a4d] lg:col-span-2"
               />
-              <div className="flex overflow-hidden rounded-lg border border-stone-300 bg-white focus-within:border-[#7c9a4d] lg:col-span-4">
+              <div className="flex overflow-hidden rounded-lg border border-stone-300 bg-white focus-within:border-[#7c9a4d] lg:col-span-3">
                 <CustomSelect
                   variant="embedded"
                   ariaLabel="Country code"
@@ -501,7 +501,7 @@ export function TeamClient({
                   className="w-full min-w-0 bg-white px-3 py-2 text-sm outline-none"
                 />
               </div>
-              <div className="lg:col-span-2">
+              <div className="lg:col-span-3">
                 <PhonePePinField
                   value={form.password}
                   onChange={(next) => setForm({ ...form, password: next })}

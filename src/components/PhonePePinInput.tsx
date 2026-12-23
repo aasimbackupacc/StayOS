@@ -50,22 +50,25 @@ function PinSlots({
 
   const slotDims =
     size === "lg"
-      ? "h-14 w-12"
+      ? "h-13 w-11 rounded-t-lg bg-stone-50/90 border-b-[3px]"
       : size === "sm"
-        ? "h-10 w-9"
-        : "h-12 w-10";
+        ? "h-7 w-6 rounded-t-sm bg-stone-50/70 border-b-2"
+        : "h-11 w-9 rounded-t-md bg-stone-50/80 border-b-[3px]";
+
+  const slotGap =
+    size === "lg" ? "gap-3.5" : size === "sm" ? "gap-1.5" : "gap-2.5";
 
   const digitSize =
-    size === "lg" ? "text-2xl" : size === "sm" ? "text-lg" : "text-xl";
+    size === "lg" ? "text-2xl" : size === "sm" ? "text-sm" : "text-xl";
 
   const dotSize =
-    size === "lg" ? "h-3.5 w-3.5" : size === "sm" ? "h-2.5 w-2.5" : "h-3 w-3";
+    size === "lg" ? "h-3.5 w-3.5" : size === "sm" ? "h-2 w-2" : "h-3 w-3";
 
   const activeIndex = Math.min(value.length, 3);
 
   return (
     <div
-      className="relative inline-flex cursor-text items-center justify-center gap-3 sm:gap-4"
+      className={`relative inline-flex shrink-0 cursor-text items-center justify-center ${slotGap}`}
       onClick={() => inputRef.current?.focus()}
     >
       <input
@@ -101,9 +104,9 @@ function PinSlots({
           <div
             key={idx}
             aria-hidden="true"
-            className={`relative flex ${slotDims} items-center justify-center border-b-[3px] transition-colors ${
+            className={`relative flex ${slotDims} items-center justify-center transition-colors ${
               isActive
-                ? "border-[#7c9a4d]"
+                ? "border-[#7c9a4d] bg-[#f2f6ea]/70"
                 : char
                   ? "border-[#121312]"
                   : "border-stone-300"
@@ -120,7 +123,11 @@ function PinSlots({
                 <span className={`${dotSize} rounded-full bg-[#121312]`} />
               )
             ) : isActive ? (
-              <span className="h-5 w-[2px] animate-pulse rounded-full bg-[#7c9a4d]" />
+              <span
+                className={`${
+                  size === "sm" ? "h-3.5" : "h-5"
+                } w-[2px] animate-pulse rounded-full bg-[#7c9a4d]`}
+              />
             ) : null}
           </div>
         );
@@ -355,7 +362,7 @@ export function PhonePePinField({
         </label>
       )}
 
-      <div className="flex h-11 items-center justify-between gap-2 rounded-xl border border-stone-300 bg-white px-3 transition focus-within:border-[#7c9a4d] focus-within:ring-2 focus-within:ring-[#7c9a4d]/15">
+      <div className="flex h-10.5 items-center justify-between gap-1.5 overflow-hidden rounded-lg border border-stone-300 bg-white px-2.5 transition focus-within:border-[#7c9a4d] focus-within:ring-2 focus-within:ring-[#7c9a4d]/15">
         <PinSlots
           value={value}
           show={show}
@@ -365,16 +372,16 @@ export function PhonePePinField({
           ariaLabel={label ?? "4-digit PIN"}
         />
 
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center gap-0.5 border-l border-stone-200 pl-1.5">
           <button
             type="button"
             disabled={disabled || value.length === 0}
             onClick={() => onChange(value.slice(0, -1))}
             title="Backspace"
             aria-label="Delete last digit"
-            className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-100 hover:text-stone-700 disabled:opacity-35"
+            className="rounded-md p-1 text-stone-400 transition hover:bg-stone-100 hover:text-stone-700 disabled:opacity-35"
           >
-            <Delete className="h-4 w-4" />
+            <Delete className="h-3.5 w-3.5" />
           </button>
 
           <button
@@ -383,12 +390,12 @@ export function PhonePePinField({
             onClick={() => setShow((prev) => !prev)}
             title={show ? "Hide PIN" : "Show PIN"}
             aria-label={show ? "Hide PIN" : "Show PIN"}
-            className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-100 hover:text-stone-700 disabled:opacity-40"
+            className="rounded-md p-1 text-stone-400 transition hover:bg-stone-100 hover:text-stone-700 disabled:opacity-40"
           >
             {show ? (
-              <EyeOff className="h-4 w-4" />
+              <EyeOff className="h-3.5 w-3.5" />
             ) : (
-              <Eye className="h-4 w-4" />
+              <Eye className="h-3.5 w-3.5" />
             )}
           </button>
 
@@ -396,11 +403,11 @@ export function PhonePePinField({
             type="button"
             disabled={disabled}
             onClick={() => setPadOpen(true)}
-            title="Open PhonePe keypad"
+            title="Open PIN keypad"
             aria-label="Open PIN keypad"
-            className="rounded-lg p-1.5 text-[#648237] transition hover:bg-[#f2f6ea] disabled:opacity-40"
+            className="rounded-md p-1 text-[#648237] transition hover:bg-[#f2f6ea] disabled:opacity-40"
           >
-            <Grid3X3 className="h-4 w-4" />
+            <Grid3X3 className="h-3.5 w-3.5" />
           </button>
         </div>
       </div>
