@@ -15,6 +15,7 @@ import {
   ChevronLeft,
   ChevronRight,
   DoorClosed,
+  Download,
   FileSpreadsheet,
   FileText,
   Globe,
@@ -357,6 +358,8 @@ export function ReportsClient({
   const [data, setData] = useState<ReportData | null>(null);
   const [loading, setLoading] = useState(true);
   const [showFilters, setShowFilters] = useState(false);
+  const [exportDropdownOpen, setExportDropdownOpen] = useState(false);
+  const exportDropdownRef = useRef<HTMLDivElement | null>(null);
   const [sortDropdownOpen, setSortDropdownOpen] = useState(false);
   const sortDropdownRef = useRef<HTMLDivElement | null>(null);
   const [sortRules, setSortRules] = useState<SortRule[]>(DEFAULT_SORT_RULES);
@@ -369,6 +372,20 @@ export function ReportsClient({
   const [filterCheckinBy, setFilterCheckinBy] = useState("");
   const [filterCheckoutBy, setFilterCheckoutBy] = useState("");
   useRealtimeSync(() => setRefreshTick((t) => t + 1));
+
+  useEffect(() => {
+    if (!exportDropdownOpen) return;
+    function handleOutsideClick(e: MouseEvent) {
+      if (
+        exportDropdownRef.current &&
+        !exportDropdownRef.current.contains(e.target as Node)
+      ) {
+        setExportDropdownOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, [exportDropdownOpen]);
 
   useEffect(() => {
     if (!sortDropdownOpen) return;
@@ -1564,27 +1581,54 @@ export function ReportsClient({
                   </button>
                 )}
 
-                <button
-                  type="button"
-                  onClick={exportExcel}
-                  disabled={!filteredStayLogs.length}
-                  title="Download styled Excel workbook (.xlsx) matching filters"
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#cde0ad] bg-[#f2f6ea] px-3 py-1.5 text-xs font-semibold text-[#496027] shadow-2xs transition hover:bg-[#e7efd9] disabled:cursor-not-allowed disabled:opacity-45"
-                >
-                  <FileSpreadsheet className="h-3.5 w-3.5 text-[#648237]" />
-                  <span>Export Excel</span>
-                </button>
+                <div ref={exportDropdownRef} className="relative">
+                  <button
+                    type="button"
+                    disabled={!filteredStayLogs.length}
+                    onClick={() => setExportDropdownOpen((o) => !o)}
+                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold shadow-2xs transition disabled:cursor-not-allowed disabled:opacity-45 ${
+                      exportDropdownOpen
+                        ? "border-[#648237] bg-[#f2f6ea] text-[#496027]"
+                        : "border-stone-300 bg-white text-[#121312] hover:bg-stone-50"
+                    }`}
+                  >
+                    <Download className="h-3.5 w-3.5 text-[#648237]" />
+                    <span>Export</span>
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 text-stone-500 transition-transform ${
+                        exportDropdownOpen ? "rotate-180" : ""
+                      }`}
+                    />
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={exportPdf}
-                  disabled={!filteredStayLogs.length}
-                  title="Download filtered Reports table as PDF"
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#121312] px-3 py-1.5 text-xs font-semibold text-white shadow-2xs transition hover:bg-stone-800 disabled:cursor-not-allowed disabled:opacity-45"
-                >
-                  <FileText className="h-3.5 w-3.5 text-[#b6d483]" />
-                  <span>Export PDF</span>
-                </button>
+                  {exportDropdownOpen && (
+                    <div className="absolute right-0 z-30 mt-2 w-48 space-y-1.5 rounded-2xl border border-stone-200 bg-white p-2 shadow-xl">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExportDropdownOpen(false);
+                          void exportExcel();
+                        }}
+                        className="flex w-full items-center gap-2 rounded-xl border border-[#cde0ad] bg-[#f2f6ea] px-3 py-2 text-xs font-semibold text-[#496027] transition hover:bg-[#e7efd9]"
+                      >
+                        <FileSpreadsheet className="h-3.5 w-3.5 text-[#648237]" />
+                        <span>Export Excel</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExportDropdownOpen(false);
+                          void exportPdf();
+                        }}
+                        className="flex w-full items-center gap-2 rounded-xl bg-[#121312] px-3 py-2 text-xs font-semibold text-white transition hover:bg-stone-800"
+                      >
+                        <FileText className="h-3.5 w-3.5 text-[#b6d483]" />
+                        <span>Export PDF</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
 
                 <button
                   type="button"
