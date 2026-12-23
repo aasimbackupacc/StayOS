@@ -134,7 +134,7 @@ export function AdminProfileClient({
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight text-[#121312]">
+        <h1 className="font-script text-3xl font-normal tracking-[0.02em] text-[#121312] sm:text-4xl">
           Update Profile
         </h1>
       </div>

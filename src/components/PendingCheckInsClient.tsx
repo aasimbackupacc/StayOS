@@ -216,7 +216,7 @@ export function PendingCheckInsClient({
       {/* Header */}
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#121312]">
+          <h1 className="font-script text-3xl font-normal tracking-[0.02em] text-[#121312] sm:text-4xl">
             Pending Check-Ins
           </h1>
         </div>

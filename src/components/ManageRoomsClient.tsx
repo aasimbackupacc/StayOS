@@ -209,7 +209,7 @@ export function ManageRoomsClient({
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight text-[#121312]">
+        <h1 className="font-script text-3xl font-normal tracking-[0.02em] text-[#121312] sm:text-4xl">
           Manage Rooms
         </h1>
       </div>

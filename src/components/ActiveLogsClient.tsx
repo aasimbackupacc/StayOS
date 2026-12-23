@@ -159,7 +159,7 @@ export function ActiveLogsClient({
       {/* Header */}
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div className="min-w-0">
-          <h1 className="text-xl font-bold tracking-tight text-[#121312] sm:text-2xl">
+          <h1 className="font-script text-3xl font-normal tracking-[0.02em] text-[#121312] sm:text-4xl">
             Active Logs
           </h1>
         </div>
