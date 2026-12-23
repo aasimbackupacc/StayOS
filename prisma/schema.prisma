@@ -309,3 +309,21 @@ model PaymentTransaction {
 
   @@index([organizationId])
 }
+
+enum OtpPurpose {
+  SIGNUP
+  FORGOT_PIN
+}
+
+model EmailOtp {
+  id         String     @id @default(cuid())
+  email      String
+  purpose    OtpPurpose
+  otpHash    String
+  attempts   Int        @default(0)
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime   @default(now())
+
+  @@index([email, purpose, createdAt])
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { getSession, signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
@@ -8,6 +8,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Building2,
+  CheckCircle2,
   Eye,
   EyeOff,
   Loader2,
@@ -16,15 +17,30 @@ import {
 } from "lucide-react";
 import { PhonePePinPad } from "@/components/PhonePePinInput";
 
+type LoginStep = "email" | "pin" | "forgot-otp" | "forgot-new-pin";
+
 export default function LoginPage() {
   const router = useRouter();
-  const [step, setStep] = useState<"email" | "pin">("email");
+  const [step, setStep] = useState<LoginStep>("email");
   const [useLegacyPassword, setUseLegacyPassword] = useState(false);
   const [showLegacyPassword, setShowLegacyPassword] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [otpCode, setOtpCode] = useState("");
+  const [newPin, setNewPin] = useState("");
+  const [resetToken, setResetToken] = useState<string | null>(null);
+  const [resendCooldown, setResendCooldown] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setResendCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [resendCooldown]);
 
   function handleContinueEmail(e: React.FormEvent) {
     e.preventDefault();
@@ -34,12 +50,14 @@ export default function LoginPage() {
       return;
     }
     setError(null);
+    setNotice(null);
     setEmail(trimmed);
     setStep("pin");
   }
 
   async function performSignIn(secret: string) {
     setError(null);
+    setNotice(null);
     setLoading(true);
 
     const res = await signIn("credentials", {
@@ -78,6 +96,97 @@ export default function LoginPage() {
       return;
     }
     void performSignIn(password);
+  }
+
+  async function handleSendForgotOtp() {
+    setError(null);
+    setNotice(null);
+    setLoading(true);
+    try {
+      const res = await fetch("/api/auth/send-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: email.trim(),
+          purpose: "FORGOT_PIN",
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        if (typeof data.retryAfterSec === "number") {
+          setResendCooldown(data.retryAfterSec);
+        }
+        throw new Error(data.error || "Could not send PIN reset OTP.");
+      }
+      setResendCooldown(Number(data.resendCooldownSec ?? 30));
+      setOtpCode("");
+      setResetToken(null);
+      setStep("forgot-otp");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to send OTP.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleVerifyForgotOtp() {
+    if (!/^\d{4}$/.test(otpCode)) return;
+    setError(null);
+    setLoading(true);
+    try {
+      const res = await fetch("/api/auth/verify-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: email.trim(),
+          purpose: "FORGOT_PIN",
+          otp: otpCode,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Invalid OTP code.");
+      }
+      setResetToken(data.verificationToken);
+      setNewPin("");
+      setStep("forgot-new-pin");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "OTP verification failed.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleResetPin() {
+    if (!/^\d{4}$/.test(newPin) || !resetToken) return;
+    setError(null);
+    setLoading(true);
+    try {
+      const res = await fetch("/api/auth/reset-pin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: email.trim(),
+          verificationToken: resetToken,
+          newPin,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Could not update PIN.");
+      }
+      setPassword("");
+      setOtpCode("");
+      setNewPin("");
+      setResetToken(null);
+      setUseLegacyPassword(false);
+      setNotice("Your 4-digit PIN has been reset! Enter your new PIN to sign in.");
+      setStep("pin");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update PIN.");
+    } finally {
+      setLoading(false);
+    }
   }
 
   return (
@@ -130,6 +239,13 @@ export default function LoginPage() {
               </span>
             </span>
           </Link>
+
+          {notice && (
+            <div className="mb-4 flex items-center gap-2 rounded-xl border border-[#cde0ad] bg-[#f2f6ea] p-3 text-xs font-semibold text-[#536c2c]">
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              <span>{notice}</span>
+            </div>
+          )}
 
           {step === "email" ? (
             <>
@@ -184,6 +300,64 @@ export default function LoginPage() {
                 </Link>
               </p>
             </>
+          ) : step === "forgot-otp" ? (
+            <div>
+              <PhonePePinPad
+                value={otpCode}
+                onChange={(next) => {
+                  setOtpCode(next);
+                  if (error) setError(null);
+                }}
+                onBack={() => {
+                  setStep("pin");
+                  setOtpCode("");
+                  setError(null);
+                }}
+                onSubmit={handleVerifyForgotOtp}
+                title="Verify Email OTP"
+                subtitle={`4-digit code sent to ${email}`}
+                submitting={loading}
+                error={error}
+                submitLabel="Verify OTP"
+                backLabel="Back to Login"
+              />
+
+              <div className="mt-3 flex items-center justify-center text-xs text-[#5a5f58]">
+                {resendCooldown > 0 ? (
+                  <span>Resend OTP in {resendCooldown}s</span>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => void handleSendForgotOtp()}
+                    className="font-semibold text-[#648237] hover:underline disabled:opacity-50"
+                  >
+                    Resend OTP
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : step === "forgot-new-pin" ? (
+            <PhonePePinPad
+              value={newPin}
+              onChange={(next) => {
+                setNewPin(next);
+                if (error) setError(null);
+              }}
+              onBack={() => {
+                setStep("pin");
+                setNewPin("");
+                setResetToken(null);
+                setError(null);
+              }}
+              onSubmit={handleResetPin}
+              title="Set New 4-Digit PIN"
+              subtitle={email}
+              submitting={loading}
+              error={error}
+              submitLabel="Save New PIN"
+              backLabel="Cancel"
+            />
           ) : !useLegacyPassword ? (
             <div>
               <PhonePePinPad
@@ -196,6 +370,7 @@ export default function LoginPage() {
                   setStep("email");
                   setPassword("");
                   setError(null);
+                  setNotice(null);
                 }}
                 onSubmit={() => {
                   if (/^\d{4}$/.test(password)) {
@@ -210,18 +385,29 @@ export default function LoginPage() {
                 backLabel="Change Email"
               />
 
-              <button
-                type="button"
-                disabled={loading}
-                onClick={() => {
-                  setUseLegacyPassword(true);
-                  setPassword("");
-                  setError(null);
-                }}
-                className="mt-4 w-full text-center text-[11px] font-medium text-[#5a5f58] hover:text-[#121312] hover:underline"
-              >
-                Using an older 6+ character password? Sign in here
-              </button>
+              <div className="mt-4 flex flex-col items-center gap-2">
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => void handleSendForgotOtp()}
+                  className="text-xs font-semibold text-[#648237] hover:underline disabled:opacity-50"
+                >
+                  Forgot 4-digit PIN? Reset via Email OTP
+                </button>
+
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => {
+                    setUseLegacyPassword(true);
+                    setPassword("");
+                    setError(null);
+                  }}
+                  className="text-[11px] font-medium text-[#5a5f58] hover:text-[#121312] hover:underline"
+                >
+                  Using an older 6+ character password? Sign in here
+                </button>
+              </div>
             </div>
           ) : (
             <div className="space-y-5">
@@ -301,6 +487,15 @@ export default function LoginPage() {
                   )}
                 </button>
               </form>
+
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => void handleSendForgotOtp()}
+                className="w-full text-center text-xs font-semibold text-[#648237] hover:underline disabled:opacity-50"
+              >
+                Forgot password? Reset to a 4-digit PIN via Email OTP
+              </button>
             </div>
           )}
         </div>

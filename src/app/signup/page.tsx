@@ -33,7 +33,7 @@ import {
 } from "@/lib/plans";
 import { COUNTRY_CODES, formatPhoneWithCode } from "@/lib/country-codes";
 import { CustomSelect } from "@/components/CustomSelect";
-import { PhonePePinField } from "@/components/PhonePePinInput";
+import { PhonePePinField, PhonePePinPad } from "@/components/PhonePePinInput";
 import {
   RAZORPAY_CHECKOUT_SCRIPT_URL,
   startRazorpayOrderCheckout,
@@ -69,6 +69,15 @@ function SignupForm() {
   const [couponError, setCouponError] = useState<string | null>(null);
 
   const [emailUnlocked, setEmailUnlocked] = useState(false);
+  const [otpModalOpen, setOtpModalOpen] = useState(false);
+  const [otpCode, setOtpCode] = useState("");
+  const [otpBusy, setOtpBusy] = useState(false);
+  const [otpError, setOtpError] = useState<string | null>(null);
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const [verifiedEmailState, setVerifiedEmailState] = useState<{
+    email: string;
+    token: string;
+  } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -99,6 +108,14 @@ function SignupForm() {
       cancelled = true;
     };
   }, [urlCoupon]);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setResendCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [resendCooldown]);
 
   // Hard UI guard: nobody can create an account without choosing one of the 3 plans first.
   if (!selectedPlan) {
@@ -257,13 +274,8 @@ function SignupForm() {
     setCouponError(null);
   }
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  async function completeSignup(verificationToken: string) {
     if (!selectedPlan) return;
-    if (!/^\d{4}$/.test(form.password)) {
-      setError("Please enter a 4-digit numeric PIN (0-9).");
-      return;
-    }
     setError(null);
     setLoading(true);
 
@@ -283,11 +295,15 @@ function SignupForm() {
           phone: formattedPhone,
           email: form.email,
           password: form.password,
+          verificationToken,
         }),
       });
 
       const data = await res.json();
       if (!res.ok) {
+        if (res.status === 401) {
+          setVerifiedEmailState(null);
+        }
         throw new Error(data.error || "Could not create account");
       }
 
@@ -349,6 +365,93 @@ function SignupForm() {
       setError(err instanceof Error ? err.message : "Signup failed");
       setLoading(false);
     }
+  }
+
+  async function sendSignupOtp() {
+    setOtpError(null);
+    setOtpBusy(true);
+    try {
+      const res = await fetch("/api/auth/send-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: form.email.trim(),
+          purpose: "SIGNUP",
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        if (typeof data.retryAfterSec === "number") {
+          setResendCooldown(data.retryAfterSec);
+        }
+        throw new Error(data.error || "Could not send verification OTP.");
+      }
+      setResendCooldown(Number(data.resendCooldownSec ?? 30));
+      setOtpCode("");
+      setOtpModalOpen(true);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Failed to send OTP.";
+      if (otpModalOpen) {
+        setOtpError(msg);
+      } else {
+        setError(msg);
+      }
+    } finally {
+      setOtpBusy(false);
+      setLoading(false);
+    }
+  }
+
+  async function handleVerifySignupOtp() {
+    if (!/^\d{4}$/.test(otpCode)) return;
+    setOtpError(null);
+    setOtpBusy(true);
+    try {
+      const res = await fetch("/api/auth/verify-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: form.email.trim(),
+          purpose: "SIGNUP",
+          otp: otpCode,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Invalid OTP code.");
+      }
+      const normalizedEmail = form.email.trim().toLowerCase();
+      setVerifiedEmailState({
+        email: normalizedEmail,
+        token: data.verificationToken,
+      });
+      setOtpModalOpen(false);
+      setOtpCode("");
+      await completeSignup(data.verificationToken);
+    } catch (err) {
+      setOtpError(err instanceof Error ? err.message : "OTP verification failed.");
+    } finally {
+      setOtpBusy(false);
+    }
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedPlan) return;
+    if (!/^\d{4}$/.test(form.password)) {
+      setError("Please enter a 4-digit numeric PIN (0-9).");
+      return;
+    }
+    setError(null);
+
+    const normalizedEmail = form.email.trim().toLowerCase();
+    if (verifiedEmailState && verifiedEmailState.email === normalizedEmail) {
+      await completeSignup(verifiedEmailState.token);
+      return;
+    }
+
+    setLoading(true);
+    await sendSignupOtp();
   }
 
   return (
@@ -811,6 +914,53 @@ function SignupForm() {
           </div>
         </div>
       </main>
+
+      {otpModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs"
+          onClick={() => !otpBusy && setOtpModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl border border-stone-200 bg-white p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <PhonePePinPad
+              value={otpCode}
+              onChange={(next) => {
+                setOtpCode(next);
+                if (otpError) setOtpError(null);
+              }}
+              onBack={() => {
+                setOtpModalOpen(false);
+                setOtpCode("");
+                setOtpError(null);
+              }}
+              onSubmit={handleVerifySignupOtp}
+              title="Verify Email OTP"
+              subtitle={`4-digit code sent to ${form.email.trim()}`}
+              submitting={otpBusy}
+              error={otpError}
+              submitLabel="Verify & Continue"
+              backLabel="Edit Details"
+            />
+
+            <div className="mt-3 flex items-center justify-center text-xs text-[#5a5f58]">
+              {resendCooldown > 0 ? (
+                <span>Resend OTP in {resendCooldown}s</span>
+              ) : (
+                <button
+                  type="button"
+                  disabled={otpBusy}
+                  onClick={() => void sendSignupOtp()}
+                  className="font-semibold text-[#648237] hover:underline disabled:opacity-50"
+                >
+                  Resend OTP
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

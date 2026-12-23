@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { validateCouponCode } from "@/lib/coupons";
+import { verifySignedOtpToken } from "@/lib/email-otp";
 import {
   BYPASS_RAZORPAY_CHECKOUT,
   applyDiscountPaise,
@@ -28,6 +29,9 @@ const signupSchema = z.object({
   password: z
     .string()
     .regex(/^\d{4}$/, "PIN must be a 4-digit number (0-9)"),
+  verificationToken: z
+    .string()
+    .min(10, "Please verify your email with the 4-digit OTP first."),
   organizationName: z.string().min(2, "Organization / Hotel Group name is required"),
   phone: z.string().optional(),
   firstHotelName: z.string().optional(),
@@ -72,6 +76,18 @@ export async function POST(req: Request) {
     const activateImmediately = BYPASS_RAZORPAY_CHECKOUT || finalPaise <= 0;
 
     const email = parsed.data.email.toLowerCase().trim();
+    const tokenValid = verifySignedOtpToken({
+      token: parsed.data.verificationToken,
+      email,
+      purpose: "SIGNUP",
+    });
+    if (!tokenValid) {
+      return NextResponse.json(
+        { error: "Email OTP verification expired. Please verify your email again." },
+        { status: 401 }
+      );
+    }
+
     const existing = await prisma.user.findUnique({
       where: { email },
       include: {
