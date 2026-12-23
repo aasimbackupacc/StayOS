@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/prisma";
+import { sendAdminPushNotifications } from "@/lib/web-push";
 
 export type FrontDeskActionType =
   | "CHECK_IN"
@@ -91,6 +92,26 @@ export async function recordFrontDeskActivity(
       input.performedByName,
       input.performedByRole
     );
+
+    const hotel = await prisma.hotel.findUnique({
+      where: { id: input.hotelId },
+      select: { name: true },
+    });
+
+    const title = `${input.actionLabel}${
+      input.roomNumber ? ` • Room ${input.roomNumber}` : ""
+    }`;
+    const body = `${hotel?.name || "Front Desk"}: ${input.performedByName}${
+      input.guestName ? ` — ${input.guestName}` : ""
+    }${input.details ? ` (${input.details})` : ""}`;
+
+    await sendAdminPushNotifications({
+      organizationId: input.organizationId,
+      title,
+      body,
+      url: "/dashboard/logs",
+      tag: `stayos-log-${input.actionType}`,
+    });
   } catch (err) {
     console.error("Failed to record front desk activity log:", err);
   }

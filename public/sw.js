@@ -78,6 +78,40 @@ self.addEventListener("fetch", (event) => {
   }
 });
 
+self.addEventListener("push", (event) => {
+  let payload = {
+    title: "Duocore StayOS Alert",
+    body: "New front desk activity recorded.",
+    url: "/dashboard/logs",
+    tag: "stayos-log",
+  };
+
+  if (event.data) {
+    try {
+      const parsed = event.data.json();
+      payload = {
+        ...payload,
+        ...(parsed && typeof parsed === "object" ? parsed : {}),
+      };
+    } catch {
+      const text = event.data.text();
+      if (text) payload.body = text;
+    }
+  }
+
+  event.waitUntil(
+    self.registration.showNotification(payload.title, {
+      body: payload.body,
+      icon: "/icons/icon-192x192.png",
+      badge: "/icons/icon-192x192.png",
+      tag: payload.tag || "stayos-log",
+      renotify: true,
+      vibrate: [150, 80, 150],
+      data: { url: payload.url || "/dashboard/logs" },
+    })
+  );
+});
+
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const targetUrl =
