@@ -212,10 +212,6 @@ export function ManageRoomsClient({
         <h1 className="text-2xl font-bold tracking-tight text-[#121312]">
           Manage Rooms
         </h1>
-        <p className="text-sm text-[#5a5f58]">
-          Add room numbers individually or by range. Front desk enters nightly
-          room rates manually at check-in.
-        </p>
       </div>
 
       {notice && (

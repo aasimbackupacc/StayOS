@@ -356,7 +356,6 @@ export function ReportsClient({
   const [refreshTick, setRefreshTick] = useState(0);
   const [data, setData] = useState<ReportData | null>(null);
   const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
   const [sortDropdownOpen, setSortDropdownOpen] = useState(false);
   const sortDropdownRef = useRef<HTMLDivElement | null>(null);
@@ -369,7 +368,7 @@ export function ReportsClient({
   >("all");
   const [filterCheckinBy, setFilterCheckinBy] = useState("");
   const [filterCheckoutBy, setFilterCheckoutBy] = useState("");
-  const syncStatus = useRealtimeSync(() => setRefreshTick((t) => t + 1));
+  useRealtimeSync(() => setRefreshTick((t) => t + 1));
 
   useEffect(() => {
     if (!sortDropdownOpen) return;
@@ -565,8 +564,6 @@ export function ReportsClient({
     async function load() {
       if (data === null) {
         setLoading(true);
-      } else {
-        setRefreshing(true);
       }
       const params = new URLSearchParams({ range });
       if (range === "date" && selectedDate) {
@@ -579,7 +576,6 @@ export function ReportsClient({
       }
       if (active) {
         setLoading(false);
-        setRefreshing(false);
       }
     }
     load();
@@ -1238,69 +1234,15 @@ export function ReportsClient({
   return (
     <div className="space-y-6">
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-        <div className="flex items-center gap-3.5">
-          {isAdmin &&
-            (displayOrgLogo ? (
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-stone-200 bg-white p-1 shadow-xs">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={displayOrgLogo}
-                  alt={displayOrgName}
-                  className="h-full w-full object-contain"
-                />
-              </div>
-            ) : (
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-[#cde0ad] bg-[#f2f6ea] text-[#536c2c] shadow-xs">
-                <Building2 className="h-6 w-6" />
-              </div>
-            ))}
-          <div className="min-w-0">
-            <h1 className="text-xl font-bold tracking-tight text-[#121312] sm:text-2xl">
-              {isAdmin ? (
-                <>
-                  {displayOrgName}{" "}
-                  <span className="font-semibold text-[#648237]">
-                    (Admin Panel)
-                  </span>
-                </>
-              ) : (
-                `Property Report — ${propertyName || "Assigned Hotel"}`
-              )}
-            </h1>
-            {!isAdmin && (
-              <p className="mt-0.5 text-sm text-[#5a5f58]">
-                Single-property performance, occupancy, GST revenue &amp; exports.
-              </p>
-            )}
-          </div>
+        <div className="min-w-0">
+          <h1 className="text-xl font-bold tracking-tight text-[#121312] sm:text-2xl">
+            {isAdmin
+              ? "Dashboard"
+              : `Property Report — ${propertyName || "Assigned Hotel"}`}
+          </h1>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <span
-            className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-[11px] font-semibold shadow-2xs ${
-              syncStatus === "live"
-                ? "border-[#cde0ad] bg-[#f2f6ea] text-[#536c2c]"
-                : "border-amber-200 bg-amber-50 text-amber-700"
-            }`}
-          >
-            {refreshing ? (
-              <Loader2 className="h-3 w-3 animate-spin text-[#648237]" />
-            ) : (
-              <span
-                className={`h-2 w-2 rounded-full ${
-                  syncStatus === "live"
-                    ? "animate-pulse bg-[#7c9a4d]"
-                    : "bg-amber-500"
-                }`}
-              />
-            )}
-            {refreshing
-              ? "Updating..."
-              : syncStatus === "live"
-              ? "Live Sync"
-              : "Syncing..."}
-          </span>
-
           {isAdmin && (
             <CustomSelect
               value={hotelId}

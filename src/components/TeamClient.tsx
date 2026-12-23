@@ -344,12 +344,8 @@ export function TeamClient({
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-[#121312]">
-            Front Desk Team &amp; Logins
+            Team &amp; Logins
           </h1>
-          <p className="text-sm text-[#5a5f58]">
-            Add multiple Front Desk logins for each hotel. Every login sees only
-            its assigned hotel&apos;s data.
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-stone-200 bg-white px-4 py-2.5 shadow-xs">

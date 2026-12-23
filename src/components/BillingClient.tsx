@@ -131,7 +131,6 @@ export function BillingClient({
   const [searchQuery, setSearchQuery] = useState("");
   const [invoices, setInvoices] = useState<BillingInvoiceItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
   const [selectedReceipt, setSelectedReceipt] =
     useState<TaxInvoiceData | null>(null);
   const [idPreview, setIdPreview] = useState<{
@@ -146,13 +145,10 @@ export function BillingClient({
   const canLoadInvoices = isAdmin ? hotels.length > 0 : Boolean(selectedHotel);
 
   const loadInvoices = useCallback(
-    async (silent = false) => {
+    async () => {
       if (!canLoadInvoices) {
         setLoading(false);
         return;
-      }
-      if (!silent) {
-        setRefreshing(true);
       }
       try {
         const params = new URLSearchParams({
@@ -175,7 +171,6 @@ export function BillingClient({
         }
       } finally {
         setLoading(false);
-        setRefreshing(false);
       }
     },
     [canLoadInvoices, isAdmin, selectedHotelId, selectedHotel, range, selectedDate]
@@ -188,8 +183,8 @@ export function BillingClient({
     return () => window.clearTimeout(timer);
   }, [loadInvoices]);
 
-  const syncStatus = useRealtimeSync(() => {
-    void loadInvoices(true);
+  useRealtimeSync(() => {
+    void loadInvoices();
   }, canLoadInvoices);
 
   useEffect(() => {
@@ -324,67 +319,13 @@ export function BillingClient({
     <div className="space-y-6">
       {/* Header + Calendar & Mode Controls */}
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-        <div className="flex items-center gap-3.5">
-          {isAdmin && organizationLogo ? (
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-stone-200 bg-white p-1 shadow-xs">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={organizationLogo}
-                alt={organizationName || "Organization"}
-                className="h-full w-full object-contain"
-              />
-            </div>
-          ) : (
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-[#cde0ad] bg-[#f2f6ea] text-[#536c2c] shadow-xs">
-              <Receipt className="h-6 w-6" />
-            </div>
-          )}
-          <div className="min-w-0">
-            <h1 className="text-xl font-bold tracking-tight text-[#121312] sm:text-2xl">
-              {isAdmin ? (
-                <>
-                  {organizationName || "Admin Console"}{" "}
-                  <span className="font-semibold text-[#648237]">
-                    (Billing &amp; Invoices)
-                  </span>
-                </>
-              ) : (
-                <>Billing &amp; Invoices — {selectedHotel?.name}</>
-              )}
-            </h1>
-            <p className="mt-0.5 text-sm text-[#5a5f58]">
-              Pick any date on the calendar to review generated GST bills and
-              print receipts{isAdmin ? ` • ${scopeSubtitle}` : ""}.
-            </p>
-          </div>
+        <div className="min-w-0">
+          <h1 className="text-xl font-bold tracking-tight text-[#121312] sm:text-2xl">
+            Billing &amp; Invoices
+          </h1>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <span
-            className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-[11px] font-semibold shadow-2xs ${
-              syncStatus === "live"
-                ? "border-[#cde0ad] bg-[#f2f6ea] text-[#536c2c]"
-                : "border-amber-200 bg-amber-50 text-amber-700"
-            }`}
-          >
-            {refreshing ? (
-              <Loader2 className="h-3 w-3 animate-spin text-[#648237]" />
-            ) : (
-              <span
-                className={`h-2 w-2 rounded-full ${
-                  syncStatus === "live"
-                    ? "animate-pulse bg-[#7c9a4d]"
-                    : "bg-amber-500"
-                }`}
-              />
-            )}
-            {refreshing
-              ? "Updating..."
-              : syncStatus === "live"
-                ? "Live Sync"
-                : "Syncing..."}
-          </span>
-
           {isAdmin && (
             <CustomSelect
               value={selectedHotelId}

@@ -181,12 +181,8 @@ export function HotelsClient({
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-[#121312]">
-            Hotels Setup
+            Manage Hotels
           </h1>
-          <p className="text-sm text-[#5a5f58]">
-            Add properties under your organization. Front desk enters room numbers
-            and nightly rates directly at check-in.
-          </p>
         </div>
 
         {isAdmin && quota && (

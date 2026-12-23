@@ -116,7 +116,7 @@ export function FrontDeskClient({
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const syncStatus = useRealtimeSync(
+  useRealtimeSync(
     () => router.refresh(),
     !unassignedNotice && hotels.length > 0
   );
@@ -586,33 +586,11 @@ export function FrontDeskClient({
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-[#121312]">
-            Front Desk — {hotel.name}
+            {isAdmin ? "Room Board" : `Room Board — ${hotel.name}`}
           </h1>
-          <p className="text-sm text-[#5a5f58]">
-            Manage walk-in or advance check-ins, stay charges, check-outs, and
-            GST invoices for {hotel.name}.
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <span
-            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
-              syncStatus === "live"
-                ? "border-[#cde0ad] bg-[#f2f6ea] text-[#536c2c]"
-                : "border-amber-200 bg-amber-50 text-amber-700"
-            }`}
-            title="Real-time sync with check-in tablet, front desk, and admin"
-          >
-            <span
-              className={`h-2 w-2 rounded-full ${
-                syncStatus === "live"
-                  ? "animate-pulse bg-[#7c9a4d]"
-                  : "bg-amber-500"
-              }`}
-            />
-            {syncStatus === "live" ? "Live Sync" : "Syncing..."}
-          </span>
-
           {isAdmin ? (
             <CustomSelect
               value={hotel.id}

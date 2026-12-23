@@ -65,10 +65,9 @@ export function ActiveLogsClient({
   const [logs, setLogs] = useState<ActivityLogItem[]>([]);
   const [staffNames, setStaffNames] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
 
-  const syncStatus = useRealtimeSync(() => setRefreshTick((t) => t + 1));
+  useRealtimeSync(() => setRefreshTick((t) => t + 1));
 
   useEffect(() => {
     if (!dateDropdownOpen) return;
@@ -108,7 +107,6 @@ export function ActiveLogsClient({
     let active = true;
     async function load() {
       setLoading((prev) => (logs.length === 0 && prev ? true : false));
-      setRefreshing(true);
       const params = new URLSearchParams({ range });
       if (range === "date" && selectedDate) {
         params.set("date", selectedDate);
@@ -123,7 +121,6 @@ export function ActiveLogsClient({
       }
       if (active) {
         setLoading(false);
-        setRefreshing(false);
       }
     }
     load();
@@ -161,61 +158,13 @@ export function ActiveLogsClient({
     <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-        <div className="flex items-center gap-3.5">
-          {organizationLogo ? (
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-stone-200 bg-white p-1 shadow-xs">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={organizationLogo}
-                alt={organizationName}
-                className="h-full w-full object-contain"
-              />
-            </div>
-          ) : (
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-[#cde0ad] bg-[#f2f6ea] text-[#536c2c] shadow-xs">
-              <Activity className="h-6 w-6" />
-            </div>
-          )}
-          <div className="min-w-0">
-            <h1 className="text-xl font-bold tracking-tight text-[#121312] sm:text-2xl">
-              {organizationName}{" "}
-              <span className="font-semibold text-[#648237]">
-                (Active Logs)
-              </span>
-            </h1>
-            <p className="mt-0.5 text-sm text-[#5a5f58]">
-              Front desk activity audit across properties with staff &amp; exact
-              timestamps.
-            </p>
-          </div>
+        <div className="min-w-0">
+          <h1 className="text-xl font-bold tracking-tight text-[#121312] sm:text-2xl">
+            Active Logs
+          </h1>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <span
-            className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-[11px] font-semibold shadow-2xs ${
-              syncStatus === "live"
-                ? "border-[#cde0ad] bg-[#f2f6ea] text-[#536c2c]"
-                : "border-amber-200 bg-amber-50 text-amber-700"
-            }`}
-          >
-            {refreshing ? (
-              <Loader2 className="h-3 w-3 animate-spin text-[#648237]" />
-            ) : (
-              <span
-                className={`h-2 w-2 rounded-full ${
-                  syncStatus === "live"
-                    ? "animate-pulse bg-[#7c9a4d]"
-                    : "bg-amber-500"
-                }`}
-              />
-            )}
-            {refreshing
-              ? "Updating..."
-              : syncStatus === "live"
-                ? "Live Sync"
-                : "Syncing..."}
-          </span>
-
           {isAdmin && (
             <CustomSelect
               value={hotelId}

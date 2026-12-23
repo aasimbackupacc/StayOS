@@ -135,12 +135,8 @@ export function AdminProfileClient({
     <div className="mx-auto max-w-4xl space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-[#121312]">
-          Admin Profile &amp; Organization
+          Update Profile
         </h1>
-        <p className="text-sm text-[#5a5f58]">
-          Update your Organization Admin contact details, login password, and
-          company information.
-        </p>
       </div>
 
       {notice && (
