@@ -68,8 +68,8 @@ export function AdminProfileClient({
 
     const newPw = form.newPassword.trim();
     if (newPw) {
-      if (newPw.length < 6) {
-        setError("New admin password must be at least 6 characters.");
+      if (newPw.length < 4) {
+        setError("New admin password must be at least 4 characters (4-digit PIN allowed).");
         return;
       }
       if (newPw !== form.confirmPassword.trim()) {
@@ -368,7 +368,7 @@ export function AdminProfileClient({
 
             <div>
               <label className="mb-1.5 block text-xs font-semibold text-[#5a5f58]">
-                New Password (min 6 chars)
+                New Password / PIN (min 4 chars)
               </label>
               <div className="relative">
                 <input

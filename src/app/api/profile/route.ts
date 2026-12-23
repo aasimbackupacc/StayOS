@@ -119,9 +119,9 @@ export async function PATCH(req: Request) {
     let nextPasswordHash: string | undefined;
     const trimmedNewPassword = data.newPassword?.trim() || "";
     if (trimmedNewPassword) {
-      if (trimmedNewPassword.length < 6) {
+      if (trimmedNewPassword.length < 4) {
         return NextResponse.json(
-          { error: "New password must be at least 6 characters." },
+          { error: "New password must be at least 4 characters (4-digit PIN allowed)." },
           { status: 400 }
         );
       }
