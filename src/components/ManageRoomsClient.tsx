@@ -2,7 +2,6 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   BedDouble,
   CheckCircle2,
@@ -37,7 +36,6 @@ export function ManageRoomsClient({
   hotels: HotelOption[];
   initialRooms: RoomItem[];
 }) {
-  const router = useRouter();
   const [rooms, setRooms] = useState<RoomItem[]>(initialRooms);
   const [mode, setMode] = useState<"single" | "bulk">("single");
   const [selectedHotelId, setSelectedHotelId] = useState(hotels[0]?.id || "");
@@ -83,7 +81,6 @@ export function ManageRoomsClient({
       );
       setRooms(mapped);
     }
-    router.refresh();
   }
 
   const existingSet = useMemo(() => {

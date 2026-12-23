@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   Building2,
@@ -42,7 +41,6 @@ export function HotelsClient({
   initialQuota: HotelQuotaInfo | null;
   bypassRazorpay: boolean;
 }) {
-  const router = useRouter();
   const [hotels, setHotels] = useState<HotelItem[]>(initialHotels);
   const [quota, setQuota] = useState<HotelQuotaInfo | null>(initialQuota);
   const [buyModalOpen, setBuyModalOpen] = useState(false);
@@ -75,7 +73,6 @@ export function HotelsClient({
         setQuota(data.quota);
       }
     }
-    router.refresh();
   }
 
   async function createHotel(e: React.FormEvent) {

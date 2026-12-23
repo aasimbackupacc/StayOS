@@ -2,7 +2,6 @@
 
 import { useMemo, useState } from "react";
 import { signOut } from "next-auth/react";
-import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   BedDouble,
@@ -90,7 +89,6 @@ export function SuperAdminClient({
   superAdmin: { name: string; email: string };
   initialOrganizations: SuperAdminOrg[];
 }) {
-  const router = useRouter();
   const [organizations, setOrganizations] = useState<SuperAdminOrg[]>(
     initialOrganizations
   );
@@ -124,7 +122,6 @@ export function SuperAdminClient({
         const data = await res.json();
         setOrganizations(data.organizations || []);
       }
-      router.refresh();
     } finally {
       setRefreshing(false);
     }

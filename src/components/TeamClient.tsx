@@ -2,7 +2,6 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   Building2,
@@ -69,7 +68,6 @@ export function TeamClient({
   initialHotels: HotelItem[];
   initialOrg: OrgQuota;
 }) {
-  const router = useRouter();
   const [members, setMembers] = useState<MemberItem[]>(initialMembers);
   const [hotels] = useState<HotelItem[]>(initialHotels);
   const [org, setOrg] = useState<OrgQuota>(initialOrg);
@@ -118,7 +116,6 @@ export function TeamClient({
       setMembers(t.members);
       setOrg(t.org);
     }
-    router.refresh();
   }
 
   async function createMember(e: React.FormEvent) {
