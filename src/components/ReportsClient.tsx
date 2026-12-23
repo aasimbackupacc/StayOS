@@ -1581,6 +1581,24 @@ export function ReportsClient({
                   </button>
                 )}
 
+                <button
+                  type="button"
+                  onClick={() => setShowFilters((s) => !s)}
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold shadow-2xs transition ${
+                    showFilters || activeFilterCount > 0
+                      ? "border-[#648237] bg-[#f2f6ea] text-[#496027]"
+                      : "border-stone-300 bg-white text-[#121312] hover:bg-stone-50"
+                  }`}
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5" />
+                  Filters
+                  {activeFilterCount > 0 && (
+                    <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[#648237] px-1 text-[10px] font-bold text-white">
+                      {activeFilterCount}
+                    </span>
+                  )}
+                </button>
+
                 <div ref={exportDropdownRef} className="relative">
                   <button
                     type="button"
@@ -1629,24 +1647,6 @@ export function ReportsClient({
                     </div>
                   )}
                 </div>
-
-                <button
-                  type="button"
-                  onClick={() => setShowFilters((s) => !s)}
-                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold shadow-2xs transition ${
-                    showFilters || activeFilterCount > 0
-                      ? "border-[#648237] bg-[#f2f6ea] text-[#496027]"
-                      : "border-stone-300 bg-white text-[#121312] hover:bg-stone-50"
-                  }`}
-                >
-                  <SlidersHorizontal className="h-3.5 w-3.5" />
-                  Filters
-                  {activeFilterCount > 0 && (
-                    <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[#648237] px-1 text-[10px] font-bold text-white">
-                      {activeFilterCount}
-                    </span>
-                  )}
-                </button>
               </div>
             </div>
 
