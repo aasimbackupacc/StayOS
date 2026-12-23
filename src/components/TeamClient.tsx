@@ -343,7 +343,7 @@ export function TeamClient({
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="font-script text-3xl font-normal tracking-[0.02em] text-[#121312] sm:text-4xl">
+          <h1 className="font-script text-3xl font-normal tracking-[0.02em] text-[#648237] sm:text-4xl">
             Team &amp; Logins
           </h1>
         </div>

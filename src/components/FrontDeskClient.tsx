@@ -585,7 +585,7 @@ export function FrontDeskClient({
       {/* Header + Property Identity / Admin Switcher + Quick Check-In CTA */}
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
-          <h1 className="font-script text-3xl font-normal tracking-[0.02em] text-[#121312] sm:text-4xl">
+          <h1 className="font-script text-3xl font-normal tracking-[0.02em] text-[#648237] sm:text-4xl">
             {isAdmin ? "Room Board" : `Room Board — ${hotel.name}`}
           </h1>
         </div>
