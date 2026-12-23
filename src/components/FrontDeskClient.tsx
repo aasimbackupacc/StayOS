@@ -30,6 +30,7 @@ import {
   type TaxInvoiceData,
   TaxInvoiceModal,
 } from "@/components/TaxInvoiceModal";
+import { RoomGanttChart } from "@/components/RoomGanttChart";
 
 type ExtraChargeItem = {
   id: string;
@@ -729,7 +730,7 @@ export function FrontDeskClient({
           <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-xs">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-base font-bold text-[#121312]">
-                Live Room Board ({filteredRooms.length}
+                Room Availability Gantt ({filteredRooms.length}
                 {statusFilter !== "ALL" ? ` of ${hotel.rooms.length}` : ""}{" "}
                 Rooms)
               </h2>
@@ -810,89 +811,15 @@ export function FrontDeskClient({
                 </p>
               )
             ) : (
-              <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-                {filteredRooms.map((room) => {
-                  const isAvailable = room.status === "AVAILABLE";
-                  const isOccupied = room.status === "OCCUPIED";
-                  const isCleaning = room.status === "CLEANING";
-
-                  return (
-                    <div
-                      key={room.id}
-                      onClick={() => {
-                        if (isAvailable) openCheckInPage(room.id);
-                        else if (isOccupied) openActiveStay(room);
-                      }}
-                      className={`group relative cursor-pointer rounded-xl border p-4 transition ${
-                        isAvailable
-                          ? "border-[#cde0ad] bg-[#f2f6ea]/55 hover:border-[#7c9a4d] hover:bg-[#f2f6ea]"
-                          : isOccupied
-                            ? "border-stone-300 bg-stone-100/75 hover:border-stone-500 hover:bg-stone-100"
-                            : "border-amber-200 bg-amber-50/40"
-                      }`}
-                    >
-                    <div className="flex items-start justify-between">
-                      <div>
-                        <span className="font-mono text-lg font-bold text-[#121312]">
-                          #{room.roomNumber}
-                        </span>
-                        <p className="text-[11px] font-semibold uppercase tracking-wide text-stone-500">
-                          {room.roomType} • Fl {room.floor}
-                        </p>
-                      </div>
-                      <span
-                        className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
-                          isAvailable
-                            ? "bg-[#e5efd4] text-[#3f5320]"
-                            : isOccupied
-                              ? "bg-[#121312] text-white"
-                              : "bg-amber-100 text-amber-800"
-                        }`}
-                      >
-                        {room.status}
-                      </span>
-                    </div>
-
-                    {isOccupied && room.activeBooking ? (
-                      <div className="mt-3 border-t border-stone-200 pt-2.5">
-                        <p className="truncate text-xs font-bold text-[#121312]">
-                          {room.activeBooking.guest.fullName}
-                        </p>
-                        <p className="text-[11px] text-[#5a5f58]">
-                          Out:{" "}
-                          {formatDateShort(room.activeBooking.checkOutExpected)}
-                        </p>
-                      </div>
-                    ) : isCleaning ? (
-                      <div className="mt-3 flex items-center justify-between border-t border-amber-200/60 pt-2.5">
-                        <span className="text-[11px] text-amber-800">
-                          Needs housekeeping
-                        </span>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            markRoomAvailable(room.id);
-                          }}
-                          className="rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-700"
-                        >
-                          Mark Ready
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="mt-3 flex items-center justify-between border-t border-[#cde0ad]/60 pt-2.5">
-                        <span className="font-mono text-xs font-bold text-stone-700">
-                          {formatINR(room.basePrice)}/night
-                        </span>
-                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#536c2c]">
-                          <LogIn className="h-3 w-3" /> Check In
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
+              <RoomGanttChart
+                rooms={filteredRooms}
+                onSelectAvailable={(roomId) => openCheckInPage(roomId)}
+                onSelectOccupied={(roomId) => {
+                  const found = filteredRooms.find((r) => r.id === roomId);
+                  if (found) openActiveStay(found);
+                }}
+                onMarkReady={(roomId) => markRoomAvailable(roomId)}
+              />
             )}
           </div>
 
