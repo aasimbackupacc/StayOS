@@ -88,14 +88,15 @@ export function PendingCheckInsClient({
     guestName: string;
     fileName: string;
     dataUrl: string;
+    isSignature?: boolean;
   } | null>(null);
   const [officeForm, setOfficeForm] = useState({
     roomNumber: "",
-    bookingType: "WALK_IN" as "WALK_IN" | "ADVANCE",
     leadSource: "Walk-in Direct",
     checkInTime: "13:30",
     checkOutTime: "11:00",
     nightlyRate: "",
+    gstRate: "5",
     advancePaid: "",
   });
   const [busy, setBusy] = useState(false);
@@ -161,11 +162,11 @@ export function PendingCheckInsClient({
     setError(null);
     setOfficeForm({
       roomNumber: "",
-      bookingType: "WALK_IN",
       leadSource: "Walk-in Direct",
       checkInTime: "13:30",
       checkOutTime: "11:00",
       nightlyRate: "",
+      gstRate: "5",
       advancePaid: "",
     });
     setAssigningBooking(pending);
@@ -176,7 +177,7 @@ export function PendingCheckInsClient({
     const cleanRoomNumber = officeForm.roomNumber.trim();
     const rate = Number(officeForm.nightlyRate);
     if (!assigningBooking || !cleanRoomNumber) {
-      setError("Please enter a room number.");
+      setError("Please select an available room number.");
       return;
     }
     if (!Number.isFinite(rate) || rate <= 0) {
@@ -192,7 +193,7 @@ export function PendingCheckInsClient({
         body: JSON.stringify({
           bookingId: assigningBooking.id,
           roomNumber: cleanRoomNumber,
-          bookingType: officeForm.bookingType,
+          bookingType: "WALK_IN",
           leadSource: officeForm.leadSource,
           checkInTime: officeForm.checkInTime,
           checkOutTime: officeForm.checkOutTime,
@@ -358,15 +359,23 @@ export function PendingCheckInsClient({
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
                     {pb.guest.signatureDataUrl && (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={pb.guest.signatureDataUrl}
-                        alt="Signature"
-                        className="h-10 w-24 rounded-lg border border-stone-200 bg-white object-contain p-1"
-                        title="Guest Signature"
-                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setIdPreview({
+                            guestName: pb.guest.fullName,
+                            fileName: "Guest Signature",
+                            dataUrl: pb.guest.signatureDataUrl!,
+                            isSignature: true,
+                          })
+                        }
+                        className="inline-flex items-center gap-1 rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs font-semibold text-stone-700 hover:bg-[#fafaf8]"
+                      >
+                        <PenTool className="h-3.5 w-3.5" />
+                        View Signature
+                      </button>
                     )}
 
                     {hasIdImage && pb.guest.idProofDataUrl && (
@@ -409,10 +418,14 @@ export function PendingCheckInsClient({
             new Date(assigningBooking.checkInExpected),
             new Date(assigningBooking.checkOutExpected)
           );
+          const parsedGstRate = Math.max(
+            0,
+            Math.min(100, Number(officeForm.gstRate) || 0)
+          );
           const estRoomTotal =
             stayNights * (Number(officeForm.nightlyRate) || 0);
           const estGst = Number(
-            ((estRoomTotal * hotel.gstRate) / 100).toFixed(2)
+            ((estRoomTotal * parsedGstRate) / 100).toFixed(2)
           );
           const estGrandTotal = estRoomTotal + estGst;
           const estBalance = Math.max(
@@ -424,17 +437,9 @@ export function PendingCheckInsClient({
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
               <div className="max-h-[92svh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-4 shadow-2xl sm:p-6">
                 <div className="flex items-center justify-between border-b border-stone-200 pb-3">
-                  <div>
-                    <h3 className="text-lg font-bold text-[#121312]">
-                      Complete Office Details —{" "}
-                      {assigningBooking.guest.fullName}
-                    </h3>
-                    <p className="text-xs text-stone-500">
-                      {assigningBooking.bookingCode} •{" "}
-                      {assigningBooking.guest.phone} • {stayNights} Night
-                      {stayNights > 1 ? "s" : ""}
-                    </p>
-                  </div>
+                  <h3 className="text-lg font-bold text-[#121312]">
+                    Room Assignment &amp; Check-In
+                  </h3>
                   <button
                     type="button"
                     onClick={() => setAssigningBooking(null)}
@@ -450,140 +455,223 @@ export function PendingCheckInsClient({
                   </div>
                 )}
 
-                {assigningBooking.guest.signatureDataUrl && (
-                  <div className="mt-4 flex items-center justify-between gap-4 rounded-xl border border-stone-200 bg-[#fafaf8] px-4 py-2.5">
-                    <div className="text-xs">
-                      <p className="font-bold text-stone-700">
-                        Guest Signature Captured
-                      </p>
-                      <p className="text-[11px] text-stone-500">
-                        {assigningBooking.guest.idProofType?.replace("_", " ") ||
-                          "ID"}{" "}
-                        {assigningBooking.guest.idProofNumber
-                          ? `• ${assigningBooking.guest.idProofNumber}`
-                          : ""}
-                      </p>
+                {/* Structured Guest Details */}
+                <div className="mt-4 rounded-xl border border-stone-200 bg-[#fafaf8] p-3.5">
+                  <div className="grid grid-cols-1 gap-x-4 gap-y-1.5 text-xs sm:grid-cols-2">
+                    <div>
+                      <span className="font-semibold text-[#5a5f58]">Name: </span>
+                      <span className="font-bold text-[#121312]">
+                        {assigningBooking.guest.fullName}
+                      </span>
                     </div>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={assigningBooking.guest.signatureDataUrl}
-                      alt="Guest Signature"
-                      className="h-12 w-32 rounded-lg border border-stone-200 bg-white object-contain p-1"
-                    />
+                    <div>
+                      <span className="font-semibold text-[#5a5f58]">Phone: </span>
+                      <span className="font-mono font-semibold text-[#121312]">
+                        {assigningBooking.guest.phone}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="font-semibold text-[#5a5f58]">Email: </span>
+                      <span className="text-[#121312]">
+                        {assigningBooking.guest.email || "—"}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="font-semibold text-[#5a5f58]">
+                        Nationality:{" "}
+                      </span>
+                      <span className="text-[#121312]">
+                        {assigningBooking.guest.nationality || "Indian"}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="font-semibold text-[#5a5f58]">
+                        ID Type:{" "}
+                      </span>
+                      <span className="text-[#121312]">
+                        {assigningBooking.guest.idProofType?.replace("_", " ") ||
+                          "—"}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="font-semibold text-[#5a5f58]">
+                        ID Number:{" "}
+                      </span>
+                      <span className="font-mono text-[#121312]">
+                        {assigningBooking.guest.idProofNumber || "—"}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="font-semibold text-[#5a5f58]">
+                        Check-In:{" "}
+                      </span>
+                      <span className="text-[#121312]">
+                        {formatDateShort(assigningBooking.checkInExpected)}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="font-semibold text-[#5a5f58]">
+                        Check-Out:{" "}
+                      </span>
+                      <span className="text-[#121312]">
+                        {formatDateShort(assigningBooking.checkOutExpected)} (
+                        {stayNights}N)
+                      </span>
+                    </div>
+                    <div>
+                      <span className="font-semibold text-[#5a5f58]">
+                        Guests:{" "}
+                      </span>
+                      <span className="text-[#121312]">
+                        {assigningBooking.adults} Adult
+                        {assigningBooking.adults > 1 ? "s" : ""}
+                        {assigningBooking.children > 0
+                          ? `, ${assigningBooking.children} Child`
+                          : ""}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="font-semibold text-[#5a5f58]">
+                        Booking Code:{" "}
+                      </span>
+                      <span className="font-mono font-semibold text-[#121312]">
+                        {assigningBooking.bookingCode}
+                      </span>
+                    </div>
+                    {assigningBooking.vehicleNumber && (
+                      <div>
+                        <span className="font-semibold text-[#5a5f58]">
+                          Vehicle:{" "}
+                        </span>
+                        <span className="font-mono text-[#121312]">
+                          {assigningBooking.vehicleNumber}
+                        </span>
+                      </div>
+                    )}
+                    {assigningBooking.guest.address && (
+                      <div className="sm:col-span-2">
+                        <span className="font-semibold text-[#5a5f58]">
+                          Address:{" "}
+                        </span>
+                        <span className="text-[#121312]">
+                          {assigningBooking.guest.address}
+                        </span>
+                      </div>
+                    )}
                   </div>
-                )}
+
+                  {(assigningBooking.guest.signatureDataUrl ||
+                    assigningBooking.guest.idProofDataUrl) && (
+                    <div className="mt-3 flex flex-wrap gap-2 border-t border-stone-200 pt-2.5">
+                      {assigningBooking.guest.signatureDataUrl && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setIdPreview({
+                              guestName: assigningBooking.guest.fullName,
+                              fileName: "Guest Signature",
+                              dataUrl: assigningBooking.guest.signatureDataUrl!,
+                              isSignature: true,
+                            })
+                          }
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#121312] transition hover:bg-stone-50"
+                        >
+                          <PenTool className="h-3.5 w-3.5 text-[#648237]" />
+                          View Signature
+                        </button>
+                      )}
+                      {assigningBooking.guest.idProofDataUrl && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setIdPreview({
+                              guestName: assigningBooking.guest.fullName,
+                              fileName:
+                                assigningBooking.guest.idProofFileName ||
+                                "ID Document",
+                              dataUrl: assigningBooking.guest.idProofDataUrl!,
+                            })
+                          }
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#121312] transition hover:bg-stone-50"
+                        >
+                          <Eye className="h-3.5 w-3.5 text-[#648237]" />
+                          View ID Document
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
 
                 <form
                   onSubmit={submitOfficeAssignment}
                   className="mt-4 space-y-4"
                 >
-                  <div className="grid grid-cols-2 gap-2 rounded-xl bg-stone-100 p-1">
-                    {(["WALK_IN", "ADVANCE"] as const).map((type) => (
-                      <button
-                        key={type}
-                        type="button"
-                        onClick={() =>
-                          setOfficeForm({ ...officeForm, bookingType: type })
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-stone-700">
+                        Available Room *
+                      </label>
+                      {hotel.availableRooms.length > 0 ? (
+                        <CustomSelect
+                          value={officeForm.roomNumber}
+                          onChange={(roomNo) =>
+                            setOfficeForm({
+                              ...officeForm,
+                              roomNumber: roomNo,
+                            })
+                          }
+                          size="lg"
+                          className="w-full"
+                          ariaLabel="Select available room"
+                          options={[
+                            { value: "", label: "Select room..." },
+                            ...hotel.availableRooms.map((r) => ({
+                              value: r.roomNumber,
+                              label: `#${r.roomNumber} — ${r.roomType} (Fl ${r.floor})`,
+                            })),
+                          ]}
+                        />
+                      ) : (
+                        <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs font-medium text-amber-800">
+                          No available rooms right now.
+                        </div>
+                      )}
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-stone-700">
+                        Lead Source *
+                      </label>
+                      <CustomSelect
+                        value={officeForm.leadSource}
+                        onChange={(src) =>
+                          setOfficeForm({
+                            ...officeForm,
+                            leadSource: src,
+                          })
                         }
-                        className={`rounded-lg py-2 text-xs font-bold transition ${
-                          officeForm.bookingType === type
-                            ? "bg-white text-[#121312] shadow-xs"
-                            : "text-[#5a5f58]"
-                        }`}
-                      >
-                        {type === "WALK_IN"
-                          ? "Immediate Check-In"
-                          : "Advance Reservation"}
-                      </button>
-                    ))}
-                  </div>
-
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-stone-700">
-                      Lead Acquisition Source *
-                    </label>
-                    <CustomSelect
-                      value={officeForm.leadSource}
-                      onChange={(src) =>
-                        setOfficeForm({
-                          ...officeForm,
-                          leadSource: src,
-                        })
-                      }
-                      size="lg"
-                      className="w-full"
-                      ariaLabel="Lead Acquisition Source"
-                      options={[
-                        {
-                          value: "Walk-in Direct",
-                          label: "Walk-in Direct (Front Desk)",
-                        },
-                        { value: "MakeMyTrip", label: "MakeMyTrip" },
-                        { value: "Goibibo", label: "Goibibo" },
-                        { value: "Booking.com", label: "Booking.com" },
-                        { value: "Airbnb", label: "Airbnb" },
-                        { value: "Agoda", label: "Agoda" },
-                        {
-                          value: "Phone / Direct Call",
-                          label: "Phone / Direct Call",
-                        },
-                        { value: "Corporate", label: "Corporate" },
-                        { value: "Travel Agent", label: "Travel Agent" },
-                      ]}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-stone-700">
-                      Room Number *
-                    </label>
-                    <input
-                      required
-                      value={officeForm.roomNumber}
-                      onChange={(e) =>
-                        setOfficeForm({
-                          ...officeForm,
-                          roomNumber: e.target.value,
-                        })
-                      }
-                      placeholder="Enter room # (e.g., 101)"
-                      className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 font-mono text-sm font-bold text-[#121312] outline-none focus:border-[#7c9a4d]"
-                    />
-                    {hotel.availableRooms.length > 0 && (
-                      <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                        <span className="text-[11px] font-medium text-[#5a5f58]">
-                          Available:
-                        </span>
-                        {hotel.availableRooms.map((r) => {
-                          const selected =
-                            officeForm.roomNumber.trim().toLowerCase() ===
-                            r.roomNumber.toLowerCase();
-                          return (
-                            <button
-                              key={r.id}
-                              type="button"
-                              onClick={() =>
-                                setOfficeForm({
-                                  ...officeForm,
-                                  roomNumber: r.roomNumber,
-                                  nightlyRate:
-                                    r.basePrice > 0
-                                      ? String(r.basePrice)
-                                      : officeForm.nightlyRate,
-                                })
-                              }
-                              className={`rounded-lg border px-2 py-0.5 font-mono text-[11px] font-semibold transition ${
-                                selected
-                                  ? "border-[#7c9a4d] bg-[#f2f6ea] text-[#536c2c]"
-                                  : "border-stone-200 bg-[#fafaf8] text-stone-700 hover:border-stone-300"
-                              }`}
-                            >
-                              #{r.roomNumber} ({formatINR(r.basePrice)})
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
+                        size="lg"
+                        className="w-full"
+                        ariaLabel="Lead Acquisition Source"
+                        options={[
+                          {
+                            value: "Walk-in Direct",
+                            label: "Walk-in Direct (Front Desk)",
+                          },
+                          { value: "MakeMyTrip", label: "MakeMyTrip" },
+                          { value: "Goibibo", label: "Goibibo" },
+                          { value: "Booking.com", label: "Booking.com" },
+                          { value: "Airbnb", label: "Airbnb" },
+                          { value: "Agoda", label: "Agoda" },
+                          {
+                            value: "Phone / Direct Call",
+                            label: "Phone / Direct Call",
+                          },
+                          { value: "Corporate", label: "Corporate" },
+                          { value: "Travel Agent", label: "Travel Agent" },
+                        ]}
+                      />
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-2 gap-3">
@@ -623,7 +711,7 @@ export function PendingCheckInsClient({
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                     <div>
                       <label className="mb-1 block text-xs font-semibold text-stone-700">
                         Nightly Tariff (₹) *
@@ -638,6 +726,25 @@ export function PendingCheckInsClient({
                           setOfficeForm({
                             ...officeForm,
                             nightlyRate: e.target.value,
+                          })
+                        }
+                        className="w-full rounded-xl border border-stone-300 px-3 py-2 font-mono text-sm font-semibold outline-none focus:border-[#7c9a4d]"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-stone-700">
+                        GST (%)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        step="0.5"
+                        value={officeForm.gstRate}
+                        onChange={(e) =>
+                          setOfficeForm({
+                            ...officeForm,
+                            gstRate: e.target.value,
                           })
                         }
                         className="w-full rounded-xl border border-stone-300 px-3 py-2 font-mono text-sm font-semibold outline-none focus:border-[#7c9a4d]"
@@ -666,7 +773,7 @@ export function PendingCheckInsClient({
                   <div className="rounded-xl bg-[#fafaf8] px-3.5 py-2.5 text-xs">
                     <div className="flex justify-between text-[#5a5f58]">
                       <span>
-                        Est. Stay ({stayNights}N + {hotel.gstRate}% GST)
+                        Est. Stay ({stayNights}N + {parsedGstRate}% GST)
                       </span>
                       <span className="font-mono font-semibold text-[#121312]">
                         {formatINR(estGrandTotal)}
@@ -692,9 +799,7 @@ export function PendingCheckInsClient({
                     ) : (
                       <BedDouble className="h-4 w-4" />
                     )}
-                    {officeForm.bookingType === "WALK_IN"
-                      ? "Confirm Room Assignment & Check-In"
-                      : "Save Room & Reservation"}
+                    Confirm Room Assignment &amp; Check-In
                   </button>
                 </form>
               </div>
@@ -702,10 +807,16 @@ export function PendingCheckInsClient({
           );
         })()}
 
-      {/* Attached ID Preview Lightbox */}
+      {/* Attached Document / Signature Preview Lightbox */}
       {idPreview && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs">
-          <div className="max-h-[92svh] w-full max-w-lg overflow-y-auto rounded-2xl border border-stone-200 bg-white shadow-2xl">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
+          onClick={() => setIdPreview(null)}
+        >
+          <div
+            className="max-h-[92svh] w-full max-w-lg overflow-y-auto rounded-2xl border border-stone-200 bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center justify-between border-b border-stone-200 px-4 py-3 sm:px-5 sm:py-3.5">
               <h3 className="truncate text-sm font-bold text-[#121312]">
                 {idPreview.guestName} — {idPreview.fileName}
@@ -718,11 +829,11 @@ export function PendingCheckInsClient({
                 <X className="h-5 w-5" />
               </button>
             </div>
-            <div className="bg-[#121312] p-3">
+            <div className={idPreview.isSignature ? "bg-white p-6" : "bg-[#121312] p-3"}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={idPreview.dataUrl}
-                alt="Guest ID"
+                alt={idPreview.fileName}
                 className="mx-auto max-h-[65vh] rounded-lg object-contain"
               />
             </div>
