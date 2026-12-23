@@ -4,23 +4,47 @@ import { useState } from "react";
 import Link from "next/link";
 import { getSession, signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
-import { Building2, Loader2, Lock, Mail, ArrowRight } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Building2,
+  Eye,
+  EyeOff,
+  Loader2,
+  Lock,
+  Mail,
+} from "lucide-react";
+import { PhonePePinPad } from "@/components/PhonePePinInput";
 
 export default function LoginPage() {
   const router = useRouter();
+  const [step, setStep] = useState<"email" | "pin">("email");
+  const [useLegacyPassword, setUseLegacyPassword] = useState(false);
+  const [showLegacyPassword, setShowLegacyPassword] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function handleSubmit(e: React.FormEvent) {
+  function handleContinueEmail(e: React.FormEvent) {
     e.preventDefault();
+    const trimmed = email.trim();
+    if (!trimmed || !trimmed.includes("@")) {
+      setError("Please enter a valid work email address.");
+      return;
+    }
+    setError(null);
+    setEmail(trimmed);
+    setStep("pin");
+  }
+
+  async function performSignIn(secret: string) {
     setError(null);
     setLoading(true);
 
     const res = await signIn("credentials", {
-      email,
-      password,
+      email: email.trim(),
+      password: secret,
       redirect: false,
     });
 
@@ -29,7 +53,9 @@ export default function LoginPage() {
       setError(
         res.code === "RATE_LIMITED"
           ? "Too many failed login attempts. Please wait 15 minutes before trying again."
-          : "Invalid email or password. Please try again."
+          : useLegacyPassword
+            ? "Invalid email or password. Please try again."
+            : "Invalid email or 4-digit PIN. Please try again."
       );
       return;
     }
@@ -43,6 +69,15 @@ export default function LoginPage() {
 
     router.push(target);
     router.refresh();
+  }
+
+  function handleLegacySubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!password) {
+      setError("Please enter your password.");
+      return;
+    }
+    void performSignIn(password);
   }
 
   return (
@@ -70,8 +105,8 @@ export default function LoginPage() {
             hotel operations.
           </h1>
           <p className="mt-4 max-w-md text-base text-stone-400">
-            Sign in to manage live room occupancy, tablet guest check-ins, GST
-            checkouts, and consolidated multi-property reports.
+            Sign in with your work email and 4-digit PIN to manage live room
+            occupancy, tablet check-ins, GST checkouts, and consolidated reports.
           </p>
         </div>
 
@@ -80,97 +115,194 @@ export default function LoginPage() {
         </p>
       </div>
 
-      {/* Right Login Form */}
-      <div className="flex flex-1 items-center justify-center px-4 py-12 sm:px-6 lg:px-8">
-        <div className="w-full max-w-md rounded-2xl border border-stone-200 bg-white p-8 shadow-sm">
-          <div className="mb-8">
-            <Link
-              href="/"
-              className="mb-6 inline-flex items-center gap-2 text-sm font-bold text-[#121312] lg:hidden"
-            >
-              <Building2 className="h-5 w-5 text-[#7c9a4d]" />
-              <span>
-                Duocore{" "}
-                <span className="ml-0.5 font-script text-[1.14em] font-normal tracking-[0.03em] text-[#648237]">
-                  StayOS
-                </span>
+      {/* Right Login Card */}
+      <div className="flex flex-1 items-center justify-center px-4 py-10 sm:px-6 lg:px-8">
+        <div className="w-full max-w-md rounded-2xl border border-stone-200 bg-white p-6 shadow-sm sm:p-8">
+          <Link
+            href="/"
+            className="mb-5 inline-flex items-center gap-2 text-sm font-bold text-[#121312] lg:hidden"
+          >
+            <Building2 className="h-5 w-5 text-[#7c9a4d]" />
+            <span>
+              Duocore{" "}
+              <span className="ml-0.5 font-script text-[1.14em] font-normal tracking-[0.03em] text-[#648237]">
+                StayOS
               </span>
-            </Link>
-            <h2 className="text-2xl font-bold text-[#121312]">Sign in</h2>
-            <p className="mt-1 text-sm text-[#5a5f58]">
-              Enter your hotel staff email &amp; 4-digit PIN, or admin password.
-            </p>
-          </div>
+            </span>
+          </Link>
 
-          {error && (
-            <div className="mb-5 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-700">
-              {error}
+          {step === "email" ? (
+            <>
+              <div className="mb-7">
+                <h2 className="text-2xl font-bold text-[#121312]">Sign in</h2>
+                <p className="mt-1 text-sm text-[#5a5f58]">
+                  Enter your work email to continue to your 4-digit PIN pad.
+                </p>
+              </div>
+
+              {error && (
+                <div className="mb-5 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-700">
+                  {error}
+                </div>
+              )}
+
+              <form onSubmit={handleContinueEmail} className="space-y-4">
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-stone-700">
+                    Work Email
+                  </label>
+                  <div className="relative">
+                    <Mail className="absolute top-3 left-3.5 h-4 w-4 text-stone-400" />
+                    <input
+                      type="email"
+                      required
+                      autoFocus
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="admin@hotelgroup.com"
+                      className="w-full rounded-xl border border-stone-300 py-2.5 pr-4 pl-10 text-sm text-[#121312] outline-none focus:border-[#7c9a4d] focus:ring-2 focus:ring-[#7c9a4d]/15"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-[#121312] px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-stone-800"
+                >
+                  Continue to PIN
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+              </form>
+
+              <p className="mt-6 text-center text-xs text-[#5a5f58]">
+                New hotel group?{" "}
+                <Link
+                  href="/pricing"
+                  className="font-semibold text-[#648237] hover:underline"
+                >
+                  Select a plan &amp; get started
+                </Link>
+              </p>
+            </>
+          ) : !useLegacyPassword ? (
+            <div>
+              <PhonePePinPad
+                value={password}
+                onChange={(next) => {
+                  setPassword(next);
+                  if (error) setError(null);
+                }}
+                onBack={() => {
+                  setStep("email");
+                  setPassword("");
+                  setError(null);
+                }}
+                onSubmit={() => {
+                  if (/^\d{4}$/.test(password)) {
+                    void performSignIn(password);
+                  }
+                }}
+                title="Enter 4-Digit PIN"
+                subtitle={email}
+                submitting={loading}
+                error={error}
+                submitLabel="Sign In to StayOS"
+                backLabel="Change Email"
+              />
+
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => {
+                  setUseLegacyPassword(true);
+                  setPassword("");
+                  setError(null);
+                }}
+                className="mt-4 w-full text-center text-[11px] font-medium text-[#5a5f58] hover:text-[#121312] hover:underline"
+              >
+                Using an older 6+ character password? Sign in here
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-5">
+              <div className="flex items-center justify-between border-b border-stone-100 pb-3">
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => {
+                    setUseLegacyPassword(false);
+                    setPassword("");
+                    setError(null);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-semibold text-stone-600 transition hover:bg-stone-100 hover:text-[#121312]"
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                  Back to PIN pad
+                </button>
+                <span className="max-w-[180px] truncate text-[11px] text-stone-500">
+                  {email}
+                </span>
+              </div>
+
+              {error && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-700">
+                  {error}
+                </div>
+              )}
+
+              <form onSubmit={handleLegacySubmit} className="space-y-4">
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-stone-700">
+                    Password
+                  </label>
+                  <div className="relative">
+                    <Lock className="absolute top-3 left-3.5 h-4 w-4 text-stone-400" />
+                    <input
+                      type={showLegacyPassword ? "text" : "password"}
+                      required
+                      autoFocus
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Enter your password"
+                      className="w-full rounded-xl border border-stone-300 py-2.5 pr-10 pl-10 text-sm text-[#121312] outline-none focus:border-[#7c9a4d] focus:ring-2 focus:ring-[#7c9a4d]/15"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowLegacyPassword((p) => !p)}
+                      aria-label={
+                        showLegacyPassword ? "Hide password" : "Show password"
+                      }
+                      className="absolute top-2.5 right-2.5 rounded-lg p-1 text-stone-400 hover:bg-stone-100 hover:text-stone-700"
+                    >
+                      {showLegacyPassword ? (
+                        <EyeOff className="h-4 w-4" />
+                      ) : (
+                        <Eye className="h-4 w-4" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#121312] px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-stone-800 disabled:opacity-60"
+                >
+                  {loading ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Signing in...
+                    </>
+                  ) : (
+                    <>
+                      Sign In to StayOS
+                      <ArrowRight className="h-4 w-4" />
+                    </>
+                  )}
+                </button>
+              </form>
             </div>
           )}
-
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div>
-              <label className="mb-1.5 block text-xs font-semibold text-stone-700">
-                Work Email
-              </label>
-              <div className="relative">
-                <Mail className="absolute top-3 left-3.5 h-4 w-4 text-stone-400" />
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="admin@hotelgroup.com"
-                  className="w-full rounded-xl border border-stone-300 py-2.5 pr-4 pl-10 text-sm text-[#121312] outline-none focus:border-[#7c9a4d] focus:ring-2 focus:ring-[#7c9a4d]/15"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="mb-1.5 block text-xs font-semibold text-stone-700">
-                Password / 4-Digit PIN
-              </label>
-              <div className="relative">
-                <Lock className="absolute top-3 left-3.5 h-4 w-4 text-stone-400" />
-                <input
-                  type="password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Enter password or 4-digit PIN"
-                  className="w-full rounded-xl border border-stone-300 py-2.5 pr-4 pl-10 text-sm text-[#121312] outline-none focus:border-[#7c9a4d] focus:ring-2 focus:ring-[#7c9a4d]/15"
-                />
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-[#121312] px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-stone-800 disabled:opacity-60"
-            >
-              {loading ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Signing in...
-                </>
-              ) : (
-                <>
-                  Sign In to StayOS
-                  <ArrowRight className="h-4 w-4" />
-                </>
-              )}
-            </button>
-          </form>
-
-          <p className="mt-6 text-center text-xs text-[#5a5f58]">
-            New hotel group?{" "}
-            <Link
-              href="/pricing"
-              className="font-semibold text-[#648237] hover:underline"
-            >
-              Select a plan &amp; get started
-            </Link>
-          </p>
         </div>
       </div>
     </div>

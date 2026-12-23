@@ -23,6 +23,7 @@ import {
 } from "@/lib/country-codes";
 import { useRealtimeSync } from "@/lib/use-realtime-sync";
 import { CustomSelect } from "@/components/CustomSelect";
+import { PhonePePinField } from "@/components/PhonePePinInput";
 
 type MemberItem = {
   id: string;
@@ -79,9 +80,6 @@ export function TeamClient({
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [fieldsUnlocked, setFieldsUnlocked] = useState(false);
-  const [showPin, setShowPin] = useState(false);
-  const [showEditPin, setShowEditPin] = useState(false);
-  const [editUnlocked, setEditUnlocked] = useState(false);
   const [revealedPinIds, setRevealedPinIds] = useState<string[]>([]);
 
   const [form, setForm] = useState({
@@ -279,8 +277,6 @@ export function TeamClient({
 
   function openEditModal(m: MemberItem) {
     setError(null);
-    setEditUnlocked(false);
-    setShowEditPin(false);
     const splitPhone = splitPhoneWithCode(m.user.phone);
     setEditForm({
       name: m.user.name,
@@ -509,46 +505,13 @@ export function TeamClient({
                   className="w-full min-w-0 bg-white px-3 py-2 text-sm outline-none"
                 />
               </div>
-              <div className="relative lg:col-span-2">
-                <input
-                  type={showPin ? "text" : "password"}
-                  inputMode="numeric"
-                  pattern="\d{4}"
-                  minLength={4}
-                  maxLength={4}
-                  required
-                  name="staff_provision_pin"
-                  autoComplete="new-password"
-                  data-lpignore="true"
-                  data-form-type="other"
-                  readOnly={!fieldsUnlocked}
-                  onPointerDown={() => setFieldsUnlocked(true)}
-                  onFocus={() => setFieldsUnlocked(true)}
+              <div className="lg:col-span-2">
+                <PhonePePinField
                   value={form.password}
-                  onChange={(e) =>
-                    setForm({
-                      ...form,
-                      password: e.target.value.replace(/\D/g, "").slice(0, 4),
-                    })
-                  }
-                  placeholder="4-digit PIN"
-                  className="w-full rounded-lg border border-stone-300 py-2 pr-9 pl-3 font-mono text-sm tracking-widest outline-none focus:border-[#7c9a4d]"
+                  onChange={(next) => setForm({ ...form, password: next })}
+                  modalTitle="Set Staff 4-Digit PIN"
+                  modalSubtitle={form.email || form.name || undefined}
                 />
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFieldsUnlocked(true);
-                    setShowPin((prev) => !prev);
-                  }}
-                  aria-label={showPin ? "Hide PIN" : "Show PIN"}
-                  className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-1 text-stone-400 hover:bg-stone-100 hover:text-stone-700"
-                >
-                  {showPin ? (
-                    <EyeOff className="h-3.5 w-3.5" />
-                  ) : (
-                    <Eye className="h-3.5 w-3.5" />
-                  )}
-                </button>
               </div>
               <CustomSelect
                 value={form.hotelId}
@@ -1044,48 +1007,14 @@ export function TeamClient({
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-semibold text-[#5a5f58]">
-                  Reset 4-Digit PIN (Optional)
-                </label>
-                <div className="relative">
-                  <input
-                    type={showEditPin ? "text" : "password"}
-                    inputMode="numeric"
-                    minLength={4}
-                    maxLength={4}
-                    name="edit_staff_pin"
-                    autoComplete="new-password"
-                    data-lpignore="true"
-                    data-form-type="other"
-                    readOnly={!editUnlocked}
-                    onPointerDown={() => setEditUnlocked(true)}
-                    onFocus={() => setEditUnlocked(true)}
-                    value={editForm.password}
-                    onChange={(e) =>
-                      setEditForm({
-                        ...editForm,
-                        password: e.target.value.replace(/\D/g, "").slice(0, 4),
-                      })
-                    }
-                    placeholder="Leave blank to keep current PIN"
-                    className="w-full rounded-lg border border-stone-300 py-2 pr-9 pl-3 font-mono text-sm tracking-widest outline-none focus:border-[#7c9a4d]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditUnlocked(true);
-                      setShowEditPin((prev) => !prev);
-                    }}
-                    aria-label={showEditPin ? "Hide PIN" : "Show PIN"}
-                    className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-1 text-stone-400 hover:bg-stone-100 hover:text-stone-700"
-                  >
-                    {showEditPin ? (
-                      <EyeOff className="h-3.5 w-3.5" />
-                    ) : (
-                      <Eye className="h-3.5 w-3.5" />
-                    )}
-                  </button>
-                </div>
+                <PhonePePinField
+                  value={editForm.password}
+                  onChange={(next) => setEditForm({ ...editForm, password: next })}
+                  label="Reset 4-Digit PIN (Optional)"
+                  helperText="Leave blank to keep the current PIN."
+                  modalTitle="Reset 4-Digit PIN"
+                  modalSubtitle={editingMember.user.email}
+                />
               </div>
 
               <div className="flex justify-end gap-2 pt-2">

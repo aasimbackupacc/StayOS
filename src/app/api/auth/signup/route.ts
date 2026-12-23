@@ -25,7 +25,9 @@ const signupSchema = z.object({
   couponCode: z.string().trim().optional(),
   name: z.string().min(2, "Full name is required"),
   email: z.string().email("Valid email is required"),
-  password: z.string().min(6, "Password must be at least 6 characters"),
+  password: z
+    .string()
+    .regex(/^\d{4}$/, "PIN must be a 4-digit number (0-9)"),
   organizationName: z.string().min(2, "Organization / Hotel Group name is required"),
   phone: z.string().optional(),
   firstHotelName: z.string().optional(),

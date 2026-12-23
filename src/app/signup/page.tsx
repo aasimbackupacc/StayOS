@@ -11,8 +11,6 @@ import {
   Building2,
   CheckCircle2,
   CreditCard,
-  Eye,
-  EyeOff,
   Loader2,
   Lock,
   Mail,
@@ -35,6 +33,7 @@ import {
 } from "@/lib/plans";
 import { COUNTRY_CODES, formatPhoneWithCode } from "@/lib/country-codes";
 import { CustomSelect } from "@/components/CustomSelect";
+import { PhonePePinField } from "@/components/PhonePePinInput";
 import {
   RAZORPAY_CHECKOUT_SCRIPT_URL,
   startRazorpayOrderCheckout,
@@ -69,9 +68,7 @@ function SignupForm() {
   const [couponBusy, setCouponBusy] = useState(false);
   const [couponError, setCouponError] = useState<string | null>(null);
 
-  const [showPassword, setShowPassword] = useState(false);
   const [emailUnlocked, setEmailUnlocked] = useState(false);
-  const [passwordUnlocked, setPasswordUnlocked] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -263,6 +260,10 @@ function SignupForm() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!selectedPlan) return;
+    if (!/^\d{4}$/.test(form.password)) {
+      setError("Please enter a 4-digit numeric PIN (0-9).");
+      return;
+    }
     setError(null);
     setLoading(true);
 
@@ -662,45 +663,14 @@ function SignupForm() {
               </div>
 
               <div className="sm:col-span-6">
-                <label className="mb-1.5 block text-xs font-semibold text-stone-700">
-                  Password (min 6 chars) *
-                </label>
-                <div className="relative">
-                  <Lock className="pointer-events-none absolute top-3 left-3.5 h-4 w-4 text-stone-400" />
-                  <input
-                    type={showPassword ? "text" : "password"}
-                    name="signup_new_password"
-                    autoComplete="new-password"
-                    data-lpignore="true"
-                    data-form-type="other"
-                    readOnly={!passwordUnlocked}
-                    onPointerDown={() => setPasswordUnlocked(true)}
-                    onFocus={() => setPasswordUnlocked(true)}
-                    required
-                    minLength={6}
-                    value={form.password}
-                    onChange={(e) =>
-                      setForm({ ...form, password: e.target.value })
-                    }
-                    placeholder="••••••••"
-                    className="h-10.5 w-full rounded-xl border border-stone-300 bg-white pr-10 pl-10 text-sm text-[#121312] outline-none transition focus:border-[#7c9a4d] focus:ring-2 focus:ring-[#7c9a4d]/15"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPasswordUnlocked(true);
-                      setShowPassword((prev) => !prev);
-                    }}
-                    aria-label={showPassword ? "Hide password" : "Show password"}
-                    className="absolute top-2.5 right-2.5 rounded-lg p-1 text-stone-400 transition hover:bg-stone-100 hover:text-stone-700"
-                  >
-                    {showPassword ? (
-                      <EyeOff className="h-4 w-4" />
-                    ) : (
-                      <Eye className="h-4 w-4" />
-                    )}
-                  </button>
-                </div>
+                <PhonePePinField
+                  value={form.password}
+                  onChange={(next) => setForm({ ...form, password: next })}
+                  label="4-Digit Login PIN"
+                  required
+                  modalTitle="Set 4-Digit Login PIN"
+                  modalSubtitle={form.email || form.organizationName || undefined}
+                />
               </div>
             </div>
 

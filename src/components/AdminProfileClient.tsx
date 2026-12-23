@@ -19,6 +19,7 @@ import {
 } from "@/lib/country-codes";
 import { HotelLogoPicker } from "@/components/HotelLogoPicker";
 import { CustomSelect } from "@/components/CustomSelect";
+import { PhonePePinField } from "@/components/PhonePePinInput";
 
 type ProfileData = {
   name: string;
@@ -56,7 +57,6 @@ export function AdminProfileClient({
 
   const [pwUnlocked, setPwUnlocked] = useState(false);
   const [showCurrentPw, setShowCurrentPw] = useState(false);
-  const [showNewPw, setShowNewPw] = useState(false);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -68,16 +68,16 @@ export function AdminProfileClient({
 
     const newPw = form.newPassword.trim();
     if (newPw) {
-      if (newPw.length < 4) {
-        setError("New admin password must be at least 4 characters (4-digit PIN allowed).");
+      if (!/^\d{4}$/.test(newPw)) {
+        setError("New admin PIN must be a 4-digit number (0-9).");
         return;
       }
       if (newPw !== form.confirmPassword.trim()) {
-        setError("New password and confirmation do not match.");
+        setError("New PIN and confirmation do not match.");
         return;
       }
       if (!form.currentPassword) {
-        setError("Enter your current password to change it.");
+        setError("Enter your current password or PIN to change it.");
         return;
       }
     }
@@ -367,63 +367,22 @@ export function AdminProfileClient({
             </div>
 
             <div>
-              <label className="mb-1.5 block text-xs font-semibold text-[#5a5f58]">
-                New Password / PIN (min 4 chars)
-              </label>
-              <div className="relative">
-                <input
-                  type={showNewPw ? "text" : "password"}
-                  name="admin_new_pw"
-                  autoComplete="new-password"
-                  data-lpignore="true"
-                  data-form-type="other"
-                  readOnly={!pwUnlocked}
-                  onPointerDown={() => setPwUnlocked(true)}
-                  onFocus={() => setPwUnlocked(true)}
-                  value={form.newPassword}
-                  onChange={(e) =>
-                    setForm({ ...form, newPassword: e.target.value })
-                  }
-                  placeholder="New password"
-                  className="w-full rounded-lg border border-stone-300 py-2 pr-9 pl-3 text-sm outline-none focus:border-[#7c9a4d]"
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPwUnlocked(true);
-                    setShowNewPw((p) => !p);
-                  }}
-                  aria-label="Toggle new password visibility"
-                  className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-1 text-stone-400 hover:text-stone-700"
-                >
-                  {showNewPw ? (
-                    <EyeOff className="h-3.5 w-3.5" />
-                  ) : (
-                    <Eye className="h-3.5 w-3.5" />
-                  )}
-                </button>
-              </div>
+              <PhonePePinField
+                value={form.newPassword}
+                onChange={(next) => setForm({ ...form, newPassword: next })}
+                label="New 4-Digit PIN"
+                modalTitle="Set New 4-Digit PIN"
+                modalSubtitle={form.email}
+              />
             </div>
 
             <div>
-              <label className="mb-1.5 block text-xs font-semibold text-[#5a5f58]">
-                Confirm New Password
-              </label>
-              <input
-                type={showNewPw ? "text" : "password"}
-                name="admin_confirm_pw"
-                autoComplete="new-password"
-                data-lpignore="true"
-                data-form-type="other"
-                readOnly={!pwUnlocked}
-                onPointerDown={() => setPwUnlocked(true)}
-                onFocus={() => setPwUnlocked(true)}
+              <PhonePePinField
                 value={form.confirmPassword}
-                onChange={(e) =>
-                  setForm({ ...form, confirmPassword: e.target.value })
-                }
-                placeholder="Confirm new password"
-                className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm outline-none focus:border-[#7c9a4d]"
+                onChange={(next) => setForm({ ...form, confirmPassword: next })}
+                label="Confirm New 4-Digit PIN"
+                modalTitle="Confirm 4-Digit PIN"
+                modalSubtitle={form.email}
               />
             </div>
           </div>
