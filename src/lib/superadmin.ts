@@ -39,6 +39,13 @@ export async function getSuperAdminOrganizations() {
       _count: {
         select: { hotels: true, members: true, bookings: true },
       },
+      members: {
+        select: {
+          user: {
+            select: { email: true },
+          },
+        },
+      },
     },
     orderBy: { createdAt: "desc" },
   });
@@ -73,6 +80,9 @@ export async function getSuperAdminOrganizations() {
       totalRevenue,
       totalBookings: org._count.bookings,
       totalMembers: org._count.members,
+      isProtectedSuperAdminOrg: org.members.some((m) =>
+        isSuperAdminEmail(m.user.email)
+      ),
       currentPeriodEnd: org.currentPeriodEnd?.toISOString() ?? null,
       createdAt: org.createdAt.toISOString(),
       hotels: org.hotels.map((h) => ({

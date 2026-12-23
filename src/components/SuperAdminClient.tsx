@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { signOut } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import {
+  AlertTriangle,
   BedDouble,
   Building2,
   CalendarCheck,
@@ -21,6 +22,7 @@ import {
   Search,
   Settings2,
   ShieldCheck,
+  Trash2,
   Users,
   X,
 } from "lucide-react";
@@ -55,6 +57,7 @@ type SuperAdminOrg = {
   totalRevenue: number;
   totalBookings: number;
   totalMembers: number;
+  isProtectedSuperAdminOrg?: boolean;
   currentPeriodEnd: string | null;
   createdAt: string;
   hotels: SuperAdminHotel[];
@@ -104,6 +107,8 @@ export function SuperAdminClient({
     useState<SuperAdminOrg["subscriptionStatus"]>("ACTIVE");
   const [editMaxHotels, setEditMaxHotels] = useState(1);
   const [savingOrg, setSavingOrg] = useState(false);
+  const [deletingOrg, setDeletingOrg] = useState<SuperAdminOrg | null>(null);
+  const [deletingInFlight, setDeletingInFlight] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -206,6 +211,40 @@ export function SuperAdminClient({
     setEditStatus(org.subscriptionStatus);
     setEditMaxHotels(org.maxHotels);
     setEditingOrg(org);
+  }
+
+  function openDeleteModal(org: SuperAdminOrg) {
+    if (org.isProtectedSuperAdminOrg) return;
+    setError(null);
+    setDeletingOrg(org);
+  }
+
+  async function confirmDeleteOrg() {
+    if (!deletingOrg) return;
+    setDeletingInFlight(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/superadmin", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ organizationId: deletingOrg.id }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Failed to delete organization");
+        return;
+      }
+      const deletedName = deletingOrg.name;
+      setOrganizations((prev) => prev.filter((o) => o.id !== deletingOrg.id));
+      setDeletingOrg(null);
+      setNotice(`Deleted organization "${deletedName}" and all its associated data.`);
+      await refreshOrganizations();
+    } catch {
+      setError("Network error while deleting organization.");
+    } finally {
+      setDeletingInFlight(false);
+    }
   }
 
   async function saveOrgChanges(e: React.FormEvent) {
@@ -601,14 +640,35 @@ export function SuperAdminClient({
                             </span>
                           </div>
 
-                          <button
-                            type="button"
-                            onClick={() => openManageModal(org)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-[#fafaf8] px-2.5 py-1.5 text-xs font-semibold text-[#121312] transition hover:border-[#cde0ad] hover:bg-[#f2f6ea]"
-                          >
-                            <Settings2 className="h-3.5 w-3.5 text-[#648237]" />
-                            Manage
-                          </button>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => openManageModal(org)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-[#fafaf8] px-2.5 py-1.5 text-xs font-semibold text-[#121312] transition hover:border-[#cde0ad] hover:bg-[#f2f6ea]"
+                            >
+                              <Settings2 className="h-3.5 w-3.5 text-[#648237]" />
+                              Manage
+                            </button>
+
+                            {org.isProtectedSuperAdminOrg ? (
+                              <span
+                                title="Platform Super Admin organization cannot be deleted"
+                                className="inline-flex items-center gap-1 rounded-lg border border-[#cde0ad] bg-[#f2f6ea] px-2.5 py-1.5 text-[11px] font-semibold text-[#536c2c]"
+                              >
+                                <ShieldCheck className="h-3.5 w-3.5" />
+                                Protected
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => openDeleteModal(org)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50/70 px-2.5 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                Delete
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </div>
 
@@ -796,14 +856,26 @@ export function SuperAdminClient({
                               : "—"}
                           </td>
                           <td className="px-6 py-3.5 text-right">
-                            <button
-                              type="button"
-                              onClick={() => openManageModal(org)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#121312] hover:bg-stone-50"
-                            >
-                              <Settings2 className="h-3 w-3 text-[#648237]" />
-                              Edit Plan / Quota
-                            </button>
+                            <div className="inline-flex items-center justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => openManageModal(org)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#121312] hover:bg-stone-50"
+                              >
+                                <Settings2 className="h-3 w-3 text-[#648237]" />
+                                Edit Plan / Quota
+                              </button>
+                              {!org.isProtectedSuperAdminOrg && (
+                                <button
+                                  type="button"
+                                  onClick={() => openDeleteModal(org)}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50/70 px-2.5 py-1 text-[11px] font-semibold text-rose-700 transition hover:bg-rose-100"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                  Delete
+                                </button>
+                              )}
+                            </div>
                           </td>
                         </tr>
                       );
@@ -903,6 +975,99 @@ export function SuperAdminClient({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Organization Confirmation Modal */}
+      {deletingOrg && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs"
+          onClick={() => !deletingInFlight && setDeletingOrg(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-stone-200 bg-white p-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-stone-200 pb-3">
+              <div className="flex items-start gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-100 text-rose-700">
+                  <AlertTriangle className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-[#121312]">
+                    Delete Organization
+                  </h3>
+                  <p className="text-xs text-[#5a5f58]">
+                    Permanent action • Cannot be undone
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={deletingInFlight}
+                onClick={() => setDeletingOrg(null)}
+                className="rounded-lg p-1 text-stone-400 hover:bg-stone-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-3 text-xs text-[#5a5f58]">
+              <p className="text-sm text-[#121312]">
+                Are you sure you want to permanently delete{" "}
+                <span className="font-bold">{deletingOrg.name}</span> (
+                {deletingOrg.billingEmail})?
+              </p>
+
+              <div className="grid grid-cols-2 gap-2 rounded-xl border border-rose-200/80 bg-rose-50/60 p-3 font-mono text-[11px] font-semibold text-rose-900">
+                <span>{deletingOrg.hotels.length} Hotels</span>
+                <span>{deletingOrg.totalRooms} Rooms</span>
+                <span>{deletingOrg.totalBookings} Bookings &amp; Invoices</span>
+                <span>{deletingOrg.totalMembers} Team Logins</span>
+              </div>
+
+              <p>
+                This deletes the organization along with all hotels, rooms,
+                guests, bookings, invoices, payments, and user accounts that
+                belong only to this organization.
+              </p>
+
+              {error && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 p-2.5 text-xs font-medium text-rose-700">
+                  {error}
+                </div>
+              )}
+            </div>
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={deletingInFlight}
+                onClick={() => setDeletingOrg(null)}
+                className="rounded-xl border border-stone-200 px-4 py-2 text-xs font-semibold text-[#5a5f58] hover:bg-stone-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deletingInFlight}
+                onClick={confirmDeleteOrg}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-rose-700 disabled:opacity-60"
+              >
+                {deletingInFlight ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    Deleting...
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Yes, Delete Permanently
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </div>
       )}

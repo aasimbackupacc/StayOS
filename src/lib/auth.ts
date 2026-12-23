@@ -1,3 +1,4 @@
+import { cache } from "react";
 import NextAuth, { CredentialsSignin, type DefaultSession } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
@@ -157,45 +158,47 @@ export type SessionContext = {
   assignedHotel: AssignedHotelSummary | null;
 };
 
-export async function getSessionContext(): Promise<SessionContext | null> {
-  const session = await auth();
-  if (!session?.user?.id || !session.user.organizationId) {
-    return null;
-  }
+export const getSessionContext = cache(
+  async (): Promise<SessionContext | null> => {
+    const session = await auth();
+    if (!session?.user?.id || !session.user.organizationId) {
+      return null;
+    }
 
-  const membership = await prisma.organizationMember.findUnique({
-    where: {
-      organizationId_userId: {
-        organizationId: session.user.organizationId,
-        userId: session.user.id,
+    const membership = await prisma.organizationMember.findUnique({
+      where: {
+        organizationId_userId: {
+          organizationId: session.user.organizationId,
+          userId: session.user.id,
+        },
       },
-    },
-    include: {
-      user: { select: { name: true, email: true, isActive: true } },
-      organization: { select: { name: true } },
-      hotel: { select: { id: true, name: true, code: true, city: true } },
-    },
-  });
+      include: {
+        user: { select: { name: true, email: true, isActive: true } },
+        organization: { select: { name: true } },
+        hotel: { select: { id: true, name: true, code: true, city: true } },
+      },
+    });
 
-  if (!membership || !membership.user.isActive) {
-    return null;
+    if (!membership || !membership.user.isActive) {
+      return null;
+    }
+
+    // Non-admin roles must always be scoped to their assigned hotelId (never org-wide).
+    const scopedHotelId =
+      membership.role === "ORG_ADMIN" ? null : membership.hotelId;
+
+    return {
+      userId: session.user.id,
+      name: membership.user.name,
+      email: membership.user.email,
+      organizationId: membership.organizationId,
+      organizationName: membership.organization.name,
+      role: membership.role,
+      hotelId: scopedHotelId,
+      assignedHotel: scopedHotelId ? membership.hotel : null,
+    };
   }
-
-  // Non-admin roles must always be scoped to their assigned hotelId (never org-wide).
-  const scopedHotelId =
-    membership.role === "ORG_ADMIN" ? null : membership.hotelId;
-
-  return {
-    userId: session.user.id,
-    name: membership.user.name,
-    email: membership.user.email,
-    organizationId: membership.organizationId,
-    organizationName: membership.organization.name,
-    role: membership.role,
-    hotelId: scopedHotelId,
-    assignedHotel: scopedHotelId ? membership.hotel : null,
-  };
-}
+);
 
 export async function getRequiredSessionContext(): Promise<SessionContext> {
   const ctx = await getSessionContext();
